@@ -7,6 +7,7 @@ Status: milestone 0. Cloud build plus a small Spotify connection test screen. Th
 ## Download the unsigned IPA
 
 - Direct link (always the newest build of any branch): [Spovinyl.ipa](https://github.com/hunkyn/spovinyl/releases/download/latest-ipa/Spovinyl.ipa). The release is called `latest-ipa` on the Releases page.
+- Versioned releases: every version tag makes its own release (for example `v0.1.0`). Download `Spovinyl.ipa` from the [Releases](https://github.com/hunkyn/spovinyl/releases) page.
 - Per run: open the latest green run of the "Build unsigned IPA" workflow under Actions, then download the artifact `Spovinyl-unsigned-ipa` and unzip it.
 
 The IPA is unsigned. Sign it with your own tool before you install it.
@@ -31,9 +32,24 @@ The build runs on GitHub Actions (`macos-26` runner, Xcode 26). The workflow is 
 1. Installs XcodeGen and generates `Spovinyl.xcodeproj` from `project.yml`.
 2. Builds the app for device with signing turned off.
 3. Packs `Payload/Spovinyl.app` into `Spovinyl.ipa` and checks that `SpotifyiOS.framework` is inside.
-4. Uploads the IPA as an artifact and publishes it on the `latest-ipa` release.
+4. Uploads the IPA as an artifact.
+5. On a branch push: updates the `latest-ipa` prerelease.
+6. On a version tag push (`v*`): checks that the tag matches `CFBundleShortVersionString` in `project.yml`, then creates a release for that tag with `Spovinyl.ipa` and marks it as the latest release.
 
 The Spotify SDK (v5.0.1, `SpotifyiOS.xcframework`) is committed in `Vendor/`.
+
+## Release a new version
+
+1. Change `CFBundleShortVersionString` (and `CFBundleVersion`) in `project.yml`.
+2. Commit and push to `main`.
+3. Tag the commit and push the tag:
+
+   ```sh
+   git tag v0.1.0
+   git push origin v0.1.0
+   ```
+
+4. The workflow builds the IPA and publishes the release `v0.1.0`. A tag that does not match the app version fails the build.
 
 ## Project layout
 

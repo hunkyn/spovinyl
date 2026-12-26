@@ -3,6 +3,7 @@ name: Build unsigned IPA
 on:
   push:
     branches: ["**"]
+    tags: ["v*"]
   pull_request:
   workflow_dispatch:
 
@@ -37,6 +38,18 @@ jobs:
           set -euo pipefail
           sed -i '' "s/YOUR_SPOTIFY_CLIENT_ID/${SPOTIFY_CLIENT_ID}/" Spovinyl/Config.swift
           grep -q "${SPOTIFY_CLIENT_ID}" Spovinyl/Config.swift
+
+      - name: Check version tag matches app version
+        if: github.ref_type == 'tag'
+        run: |
+          set -euo pipefail
+          TAG_VERSION="${GITHUB_REF_NAME#v}"
+          APP_VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Spovinyl/Info.plist)"
+          echo "Tag version: ${TAG_VERSION} / app version: ${APP_VERSION}"
+          test "$TAG_VERSION" = "$APP_VERSION" || {
+            echo "Tag ${GITHUB_REF_NAME} does not match CFBundleShortVersionString ${APP_VERSION} in project.yml"
+            exit 1
+          }
 
       - name: Build app (unsigned)
         run: |
@@ -84,7 +97,7 @@ jobs:
           if-no-files-found: ignore
 
       - name: Publish IPA to release "latest-ipa"
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && github.ref_type != 'tag'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -96,3 +109,17 @@ jobs:
             gh release edit latest-ipa --notes "$NOTES"
           fi
           gh release upload latest-ipa Spovinyl.ipa --clobber
+
+      - name: Publish versioned release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          TAG="${GITHUB_REF_NAME}"
+          NOTES="Unsigned IPA for Spovinyl ${TAG}. Built from ${GITHUB_SHA}."
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" Spovinyl.ipa --clobber
+          else
+            gh release create "$TAG" --verify-tag --latest --title "Spovinyl ${TAG}" --notes "$NOTES" Spovinyl.ipa
+          fi

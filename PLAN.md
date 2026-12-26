@@ -95,7 +95,8 @@ Decisions: free Apple ID only, Spotify Premium, iPadOS 26, iPad only for daily u
 - Build for device with signing off (`CODE_SIGNING_ALLOWED=NO`), then pack `Payload/Spovinyl.app` into `Spovinyl.ipa`.
 - The workflow fails if `SpotifyiOS.framework` is missing from the IPA.
 - The IPA is uploaded as the artifact `Spovinyl-unsigned-ipa` on every run.
-- On every push, the IPA is also attached to the prerelease `latest-ipa`: https://github.com/hunkyn/spovinyl/releases/download/latest-ipa/Spovinyl.ipa
+- On every branch push, the IPA is also attached to the prerelease `latest-ipa`: https://github.com/hunkyn/spovinyl/releases/download/latest-ipa/Spovinyl.ipa
+- On a version tag push (`v*`), the workflow checks that the tag matches `CFBundleShortVersionString` in `project.yml` and publishes a versioned release tagged with that version (asset `Spovinyl.ipa`, marked latest). Tags do not update `latest-ipa`; branch pushes do not create versioned releases.
 - The private repo has about 193 macOS minutes per month on the free plan. One build takes a few minutes.
 - The Spotify Client ID is not a secret. The workflow reads the optional repository variable `SPOTIFY_CLIENT_ID` and writes it into `Spovinyl/Config.swift`; without the variable the app builds with a placeholder and shows a setup hint.
 
@@ -123,6 +124,7 @@ Build side (done):
 1. `project.yml` (XcodeGen): SwiftUI app target, iOS 17+, Spotify SDK v5.0.1 from `Vendor/SpotifyiOS.xcframework`.
 2. `.github/workflows/build-ipa.yml`: generates the project, builds unsigned, packs the IPA, checks the Spotify framework, uploads the artifact, updates the `latest-ipa` release.
 3. Connection test screen: authorize, connect, show track/artist/album/art/position, play/pause, error messages, setup hint when the Client ID is missing.
+4. Merged to `main`; tag `v0.1.0`; versioned release flow added to the workflow.
 
 User side (needed for the Spotify login test):
 1. Create the Spotify developer app: name "Spovinyl", redirect URI `spovinyl://callback`, bundle ID `com.spovinyl.app`.
