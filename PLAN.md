@@ -1,0 +1,130 @@
+# Spovinyl — Plan
+
+Status: planning only. No app code yet.
+
+## 1. What we build
+
+A personal iOS/iPadOS app that looks and feels like a vinyl turntable, but plays music from Spotify.
+
+- The audio always plays in the official Spotify app. Our app is the turntable: it sends commands to Spotify and shows what is playing.
+- Our app stores no music and has no audio engine. It needs the Spotify app installed and a Spotify Premium account.
+- Target: an IPA for the user's own iPhone/iPad. No App Store release, no sharing.
+
+## 2. Can it work? (checked December 2026)
+
+| Point | Finding |
+|---|---|
+| Playback control | The Spotify iOS SDK ("App Remote") can play, pause, resume, seek, skip, and play any Spotify URI. It also gives the current track, artist, album, position, context (playlist/album), and playback restrictions. |
+| Album art | The SDK gives art only as an image object (not a URL). Load it with the SDK image call. |
+| No server needed | App Remote alone needs no backend. Spotify login happens through the Spotify app. |
+| Spotify developer app | Since 8 Dec 2026, Spotify has a "Personal" tier: sign up and start building at once. The owner needs Premium. Limit: owner plus 5 other users. This fits our use. |
+| SDK state | Latest release v5.0.1 (Aug 2025). Install with Swift Package Manager or add `SpotifyiOS.xcframework` to the project. |
+| Testing | App Remote does not work in the iOS Simulator. All tests run on the real iPad. |
+| Known risks | Open reports (2026): login callback fails with `unknown_error` on iOS 26.4.2 + Spotify 9.1.48; some player calls fail after connect; the content API (browse home/library) is unreliable and returns at most 20 items. |
+
+### What the risks mean
+
+- We must prove Spotify login and control on the real iPad **before** we build the UI. This is Milestone 0.
+- Fallback if Spotify-app login is broken on the current version: get a token with the Spotify Web API (login with PKCE, in-app, no secret, no server) that includes the `app-remote-control` scope, then give that token to App Remote and call `connect()`.
+- Do not depend on the SDK content API for browsing. Pin records by URI (paste a Spotify link). Later, if needed, list playlists with the Web API.
+
+## 3. App design
+
+### Look
+
+A warm listening room: dark walnut plinth, charcoal background, cream text, one accent color from the album art. No neon, no glass.
+
+### Screens
+
+1. **Turntable** (main, always shows what Spotify plays — also when playback was started on the phone or another device)
+   - **Record:** black disc with groove rings, spins at 33⅓ RPM while playing, slows to a stop on pause. The center label shows the track title and artist (text, not artwork).
+   - **Sleeve card:** the Spotify album art, unchanged, in a rounded square beside/behind the record. Art does not spin and is never covered (Spotify rule).
+   - **Tonearm:** rests off the record when paused/disconnected; swings over the record when playing. Drag the tonearm (or the record) to seek. A thin progress ring on the record edge shows position.
+   - **Controls:** large play/pause (a round knob), previous/next, shuffle/repeat state, like (+/−). Disabled when Spotify reports a restriction (Free accounts).
+   - **Footer:** "OPEN SPOTIFY" link with the Spotify icon, so the user can jump to the Spotify app. "Connected as …" shown in settings.
+2. **Crate:** a shelf of pinned records (albums, playlists, liked songs). Add by pasting a Spotify link. Tap a sleeve to play it on the turntable. Tap-and-hold to remove. Empty state explains how to add one.
+3. **Connect / Settings sheet:** Connect or reconnect to Spotify, account info, add record, about + spotify.com link. Shows clear messages for: Spotify app missing, not Premium, connection lost, token expired.
+
+### Layout
+
+- iPad landscape: turntable left (~60%), sleeve + crate column right.
+- iPad portrait: turntable top, controls + crate below.
+- iPhone: turntable top, sleeve + controls below; crate in a second tab.
+- Universal app (iPhone + iPad), adaptive with size classes.
+
+### Motion and sound
+
+- Spin is driven by playback state, not by a local audio clock. Rotation speed slows with a short ease-out when paused.
+- "Reduce Motion" on: no continuous spin; show a static "playing" marker beside the record instead.
+- No sound effects. Music comes from Spotify. Our app never plays audio, so it needs no background-audio mode.
+
+### Accessibility
+
+- VoiceOver labels and actions for play/pause, seek, previous/next, add record.
+- Dynamic Type for all text. Hit targets at least 44 pt.
+- The status is never shown by color or motion alone.
+
+### Spotify rules we follow
+
+- App name and icon do not include or copy the Spotify brand. "Spovinyl" is fine.
+- Album art is shown as provided, not cropped, blurred, animated, or covered.
+- Track, artist, and album text comes unmodified from Spotify.
+- Spotify logo/icon attribution and a link back to Spotify appear on the playing screen.
+- Playback restrictions from Spotify decide which controls are enabled.
+
+## 4. Technical design
+
+- **Stack:** Swift, SwiftUI, iOS/iPadOS 17 or 18+ (decide from the iPad's version). One Xcode project, one app target. Spotify SDK as a binary dependency (SPM or `SpotifyiOS.xcframework` in the repo). No third-party libraries unless needed.
+- **Structure:**
+  - `SpotifyController` (`@MainActor`, `ObservableObject`): wraps `SPTAppRemote`; handles `authorizeAndPlayURI`, token callback, connect/disconnect, player-state subscription, image loading; keeps the token in the Keychain for reconnects.
+  - `PlaybackModel`: UI state built from `SPTAppRemotePlayerState` — title, artist, album, duration, isPaused, restrictions, shuffle/repeat, artwork `UIImage`.
+  - `VinylClock`: adds elapsed time to the last known position while playing (Spotify only sends state changes, not ticks). Drives the progress ring and tonearm position.
+  - `RecordStore`: pinned records saved in `UserDefaults` (URI, title, image).
+  - Views: `TurntableView`, `RecordView`, `TonearmView`, `SleeveView`, `ControlBar`, `CrateView`, `ConnectSheet`.
+- **Data flow:** UI action → `SpotifyController` → Spotify app. Spotify app → SDK callbacks → `PlaybackModel` → views.
+- **Lifecycle:** on foreground, reconnect and fetch state; if the token expired, run the authorize flow again (or refresh silently when using the Web API fallback token).
+- **Info.plist:** URL scheme for the redirect URI; `LSApplicationQueriesSchemes` = `spotify`; `NSAppTransportSecurity` default. No special entitlements.
+- **Spotify dashboard:** one app named "Spovinyl" with redirect URI `spovinyl://callback` and the app's bundle ID (e.g. `com.<name>.spovinyl`). Client ID kept in a config file (not a secret, but not published).
+
+## 5. Build and IPA delivery (set)
+
+Decisions: free Apple ID only, Spotify Premium, iPadOS 26, iPad only for daily use. The user installs the IPA with their own tool (SideStore is not part of this plan).
+
+**GitHub Actions builds an unsigned IPA.**
+- Runner: `macos-26` with Xcode 26. XcodeGen generates `Spovinyl.xcodeproj` from `project.yml`.
+- Build for device with signing off (`CODE_SIGNING_ALLOWED=NO`), then pack `Payload/Spovinyl.app` into `Spovinyl.ipa`.
+- The workflow fails if `SpotifyiOS.framework` is missing from the IPA.
+- The IPA is uploaded as the artifact `Spovinyl-unsigned-ipa` on every run.
+- On every push, the IPA is also attached to the prerelease `latest-ipa`: https://github.com/hunkyn/spovinyl/releases/download/latest-ipa/Spovinyl.ipa
+- The private repo has about 193 macOS minutes per month on the free plan. One build takes a few minutes.
+- The Spotify Client ID is not a secret. The workflow reads the optional repository variable `SPOTIFY_CLIENT_ID` and writes it into `Spovinyl/Config.swift`; without the variable the app builds with a placeholder and shows a setup hint.
+
+**Not in scope:** SideStore/AltStore setup, paid Apple Developer Program, TestFlight.
+
+**Config values that must match:** Spotify dashboard app "Spovinyl" (redirect URI `spovinyl://callback`, bundle ID `com.spovinyl.app`), the Xcode project, and the Info.plist URL scheme.
+
+## 6. Milestones
+
+- **M0 — Risk check (first):** create the empty Xcode project and the GitHub Actions build. Install the app on the iPad. Add a bare Spotify connect test: login, connect, show track title/artist, play/pause. This proves the build chain, signing, and Spotify login on the real device. If login fails, test the Web API PKCE token fallback before going on.
+- **M1 — Turntable core:** now-playing state, record spin, tonearm, album art sleeve, progress, play/pause, seek, previous/next, reconnect on foreground, error states.
+- **M2 — Crate:** add/remove pinned records by URI, play them, cover images, like button.
+- **M3 — Finish:** iPad/iPhone layouts, empty/error/restriction states, accessibility, Reduce Motion, app icon, settings sheet. Final personal IPA and short install notes.
+
+## 7. Decisions (set)
+
+1. Free Apple ID only; no paid Apple Developer Program.
+2. The user installs the unsigned IPA. SideStore setup is not needed.
+3. iPadOS 26.
+4. Spotify Premium: yes.
+
+## 8. Milestone 0 status
+
+Build side (done):
+1. `project.yml` (XcodeGen): SwiftUI app target, iOS 17+, Spotify SDK v5.0.1 from `Vendor/SpotifyiOS.xcframework`.
+2. `.github/workflows/build-ipa.yml`: generates the project, builds unsigned, packs the IPA, checks the Spotify framework, uploads the artifact, updates the `latest-ipa` release.
+3. Connection test screen: authorize, connect, show track/artist/album/art/position, play/pause, error messages, setup hint when the Client ID is missing.
+
+User side (needed for the Spotify login test):
+1. Create the Spotify developer app: name "Spovinyl", redirect URI `spovinyl://callback`, bundle ID `com.spovinyl.app`.
+2. Send the Client ID, or set it as the repository variable `SPOTIFY_CLIENT_ID`.
+3. Install the unsigned IPA with the chosen tool on the iPad and test.

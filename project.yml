@@ -1,0 +1,56 @@
+name: Spovinyl
+
+options:
+  deploymentTarget:
+    iOS: "17.0"
+  createIntermediateGroups: true
+
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    SWIFT_STRICT_CONCURRENCY: minimal
+
+targets:
+  Spovinyl:
+    type: application
+    platform: iOS
+    sources:
+      - path: Spovinyl
+        excludes:
+          - Info.plist
+    dependencies:
+      - framework: Vendor/SpotifyiOS.xcframework
+        embed: true
+    info:
+      path: Spovinyl/Info.plist
+      properties:
+        CFBundleDisplayName: Spovinyl
+        CFBundleShortVersionString: "0.1.0"
+        CFBundleVersion: "1"
+        LSRequiresIPhoneOS: true
+        UILaunchScreen: {}
+        UIRequiredDeviceCapabilities:
+          - arm64
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        LSApplicationQueriesSchemes:
+          - spotify
+        CFBundleURLTypes:
+          - CFBundleURLName: com.spovinyl.app
+            CFBundleTypeRole: Editor
+            CFBundleURLSchemes:
+              - spovinyl
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.spovinyl.app
+        PRODUCT_NAME: Spovinyl
+        TARGETED_DEVICE_FAMILY: "1,2"
+        CODE_SIGN_STYLE: Automatic
+        DEVELOPMENT_LANGUAGE: en

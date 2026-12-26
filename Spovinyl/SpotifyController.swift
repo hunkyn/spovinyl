@@ -1,0 +1,205 @@
+import Combine
+import Foundation
+import SpotifyiOS
+import UIKit
+
+/// Thin wrapper around the Spotify App Remote SDK for the connection test screen.
+/// Spotify plays the audio; this object only sends commands and reads player state.
+final class SpotifyController: NSObject, ObservableObject {
+    enum ConnectionState: Equatable {
+        case disconnected
+        case authorizing
+        case connecting
+        case connected
+        case failed(String)
+
+        var label: String {
+            switch self {
+            case .disconnected:
+                return "Not connected"
+            case .authorizing:
+                return "Waiting for Spotify..."
+            case .connecting:
+                return "Connecting..."
+            case .connected:
+                return "Connected"
+            case .failed(let message):
+                return "Failed: \(message)"
+            }
+        }
+    }
+
+    @Published private(set) var state: ConnectionState = .disconnected
+    @Published private(set) var trackName = ""
+    @Published private(set) var artistName = ""
+    @Published private(set) var albumName = ""
+    @Published private(set) var contextTitle = ""
+    @Published private(set) var isPaused = true
+    @Published private(set) var position = 0
+    @Published private(set) var duration = 0
+    @Published private(set) var artwork: UIImage?
+    @Published private(set) var errorMessage: String?
+
+    private var appRemote: SPTAppRemote?
+    private var accessToken: String?
+    private var artworkKey = ""
+
+    var isConfigured: Bool { Config.isSpotifyConfigured }
+    var isConnected: Bool { state == .connected }
+    var hasTrack: Bool { !trackName.isEmpty }
+    var canConnect: Bool { state != .authorizing && state != .connecting && state != .connected }
+
+    // MARK: - Connection
+
+    func connect() {
+        guard isConfigured else {
+            errorMessage = "Add your Spotify Client ID in Spovinyl/Config.swift (or set the SPOTIFY_CLIENT_ID repository variable), then rebuild."
+            return
+        }
+        errorMessage = nil
+        let configuration = SPTConfiguration(clientID: Config.spotifyClientID, redirectURL: Config.redirectURI)
+        // A non-nil playURI lets the SDK wake the Spotify app for authorization.
+        // An empty string resumes the last song if Spotify is not already playing.
+        configuration.playURI = ""
+        let remote = SPTAppRemote(configuration: configuration, logLevel: .debug)
+        remote.delegate = self
+        appRemote = remote
+        state = .authorizing
+        remote.authorizeAndPlayURI("") { [weak self] spotifyInstalled in
+            if !spotifyInstalled {
+                DispatchQueue.main.async {
+                    self?.state = .failed("The Spotify app is not installed.")
+                }
+            }
+        }
+    }
+
+    /// Handles the redirect from the Spotify app (spovinyl://callback?...).
+    func handleCallbackURL(_ url: URL) {
+        guard let appRemote else { return }
+        let parameters = appRemote.authorizationParameters(from: url)
+        if let token = parameters?[SPTAppRemoteAccessTokenKey] {
+            accessToken = token
+            appRemote.connectionParameters.accessToken = token
+            state = .connecting
+            appRemote.connect()
+        } else if let description = parameters?[SPTAppRemoteErrorDescriptionKey] {
+            state = .failed(description)
+        } else if let description = parameters?[SPTAppRemoteErrorKey] {
+            state = .failed(description)
+        } else {
+            state = .failed("Spotify returned no access token.")
+        }
+    }
+
+    func reconnectIfPossible() {
+        guard let appRemote, let accessToken,
+              !appRemote.isConnected,
+              state != .authorizing,
+              state != .connecting else { return }
+        appRemote.connectionParameters.accessToken = accessToken
+        state = .connecting
+        appRemote.connect()
+    }
+
+    func disconnect() {
+        appRemote?.disconnect()
+    }
+
+    // MARK: - Commands
+
+    func togglePlayPause() {
+        guard let playerAPI = appRemote?.playerAPI else { return }
+        if isPaused {
+            playerAPI.resume { [weak self] _, error in
+                self?.report(error)
+            }
+        } else {
+            playerAPI.pause { [weak self] _, error in
+                self?.report(error)
+            }
+        }
+    }
+
+    // MARK: - Player state
+
+    private func apply(_ playerState: SPTAppRemotePlayerState) {
+        let track = playerState.track
+        trackName = track.name
+        artistName = track.artist.name
+        albumName = track.album.name
+        contextTitle = playerState.contextTitle
+        isPaused = playerState.isPaused
+        position = playerState.playbackPosition
+        duration = Int(track.duration)
+        loadArtwork(for: track)
+    }
+
+    private func loadArtwork(for track: SPTAppRemoteTrack) {
+        guard artworkKey != track.uri else { return }
+        artworkKey = track.uri
+        artwork = nil
+        appRemote?.imageAPI?.fetchImage(forItem: track, with: CGSize(width: 600, height: 600)) { [weak self] result, _ in
+            guard let image = result as? UIImage else { return }
+            DispatchQueue.main.async {
+                self?.artwork = image
+            }
+        }
+    }
+
+    private func report(_ error: Error?) {
+        guard let error else { return }
+        DispatchQueue.main.async {
+            self.errorMessage = error.localizedDescription
+        }
+    }
+}
+
+// MARK: - SPTAppRemoteDelegate
+
+extension SpotifyController: SPTAppRemoteDelegate {
+    func appRemoteDidEstablishConnection(_ appRemote: SPTAppRemote) {
+        state = .connected
+        errorMessage = nil
+        appRemote.playerAPI?.delegate = self
+        appRemote.playerAPI?.subscribe(toPlayerState: { [weak self] _, error in
+            if let error {
+                DispatchQueue.main.async {
+                    self?.errorMessage = "Subscribe failed: \(error.localizedDescription)"
+                }
+            }
+        })
+        appRemote.playerAPI?.getPlayerState { [weak self] result, error in
+            if let playerState = result as? SPTAppRemotePlayerState {
+                DispatchQueue.main.async {
+                    self?.apply(playerState)
+                }
+            } else if let error {
+                DispatchQueue.main.async {
+                    self?.errorMessage = "Player state failed: \(error.localizedDescription)"
+                }
+            }
+        }
+    }
+
+    func appRemote(_ appRemote: SPTAppRemote, didFailConnectionAttemptWithError error: Error?) {
+        state = .failed(error?.localizedDescription ?? "Connection attempt failed.")
+    }
+
+    func appRemote(_ appRemote: SPTAppRemote, didDisconnectWithError error: Error?) {
+        if let error {
+            errorMessage = error.localizedDescription
+        }
+        state = .disconnected
+    }
+}
+
+// MARK: - SPTAppRemotePlayerStateDelegate
+
+extension SpotifyController: SPTAppRemotePlayerStateDelegate {
+    func playerStateDidChange(_ playerState: SPTAppRemotePlayerState) {
+        DispatchQueue.main.async {
+            self.apply(playerState)
+        }
+    }
+}

@@ -1,0 +1,98 @@
+name: Build unsigned IPA
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Show Xcode version
+        run: xcodebuild -version
+
+      - name: Install XcodeGen
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_INSTALL_CLEANUP: "1"
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Apply Spotify Client ID
+        if: ${{ vars.SPOTIFY_CLIENT_ID != '' }}
+        env:
+          SPOTIFY_CLIENT_ID: ${{ vars.SPOTIFY_CLIENT_ID }}
+        run: |
+          set -euo pipefail
+          sed -i '' "s/YOUR_SPOTIFY_CLIENT_ID/${SPOTIFY_CLIENT_ID}/" Spovinyl/Config.swift
+          grep -q "${SPOTIFY_CLIENT_ID}" Spovinyl/Config.swift
+
+      - name: Build app (unsigned)
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project Spovinyl.xcodeproj \
+            -scheme Spovinyl \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build | tee xcodebuild.log
+
+      - name: Package unsigned IPA
+        run: |
+          set -euo pipefail
+          APP="build/Build/Products/Release-iphoneos/Spovinyl.app"
+          test -d "$APP"
+          rm -rf Payload Spovinyl.ipa
+          mkdir Payload
+          cp -R "$APP" Payload/
+          zip -qry Spovinyl.ipa Payload
+          ls -lh Spovinyl.ipa
+          unzip -l Spovinyl.ipa | grep -q "Payload/Spovinyl.app/Frameworks/SpotifyiOS.framework/SpotifyiOS" \
+            || { echo "SpotifyiOS.framework is missing from the IPA"; exit 1; }
+          echo "IPA is ready."
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Spovinyl-unsigned-ipa
+          path: Spovinyl.ipa
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xcodebuild-log
+          path: xcodebuild.log
+          if-no-files-found: ignore
+
+      - name: Publish IPA to release "latest-ipa"
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          NOTES="Unsigned IPA from ${GITHUB_SHA} on ${GITHUB_REF_NAME}. Built $(date -u +%Y-%m-%dT%H:%MZ)."
+          if ! gh release view latest-ipa >/dev/null 2>&1; then
+            gh release create latest-ipa --prerelease --target "$GITHUB_SHA" --title "Latest unsigned IPA" --notes "$NOTES"
+          else
+            gh release edit latest-ipa --notes "$NOTES"
+          fi
+          gh release upload latest-ipa Spovinyl.ipa --clobber
