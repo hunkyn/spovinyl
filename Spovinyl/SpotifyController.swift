@@ -166,16 +166,16 @@ final class SpotifyController: NSObject, ObservableObject {
 
     func skipToNext() {
         guard state == .connected, canSkipNext, let playerAPI = appRemote?.playerAPI else { return }
-        playerAPI.skipToNext { [weak self] _, error in
+        playerAPI.skip(toNext: { [weak self] _, error in
             self?.report(error)
-        }
+        })
     }
 
     func skipToPrevious() {
         guard state == .connected, canSkipPrevious, let playerAPI = appRemote?.playerAPI else { return }
-        playerAPI.skipToPrevious { [weak self] _, error in
+        playerAPI.skip(toPrevious: { [weak self] _, error in
             self?.report(error)
-        }
+        })
     }
 
     /// Seeks to a position in seconds and moves the clock anchor there at once.
@@ -186,9 +186,9 @@ final class SpotifyController: NSObject, ObservableObject {
         position = clamped
         positionDate = Date()
         let milliseconds = Int((clamped * 1000).rounded())
-        playerAPI.seekToPosition(milliseconds) { [weak self] _, error in
+        playerAPI.seek(toPosition: milliseconds, callback: { [weak self] _, error in
             self?.report(error)
-        }
+        })
     }
 
     func dismissError() {
