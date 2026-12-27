@@ -2,7 +2,7 @@
 
 A personal vinyl-turntable app for iPhone and iPad that controls Spotify playback. Spotify plays the music. This app is the turntable.
 
-Status: milestone 2 (turntable screen, crate, quiet Spotify reconnect, and round cover label, version 0.3.2). See [PLAN.md](PLAN.md).
+Status: milestone 2 complete, and milestone 3 in progress (turntable screen, crate, quiet Spotify reconnect, round cover label, like button, and settings sheet, version 0.4.0). See [PLAN.md](PLAN.md).
 
 ## Download the unsigned IPA
 
@@ -59,6 +59,7 @@ The Spotify SDK (v5.0.1, `SpotifyiOS.xcframework`) is committed in `Vendor/`.
 - `Spovinyl/ContentView.swift` — main turntable screen.
 - `Spovinyl/TurntableDeck.swift`, `RecordView.swift`, `TonearmView.swift`, `ControlBar.swift` — the turntable drawing, gestures, and transport controls.
 - `Spovinyl/CrateView.swift`, `RecordStore.swift` — the pinned-record crate, link parsing, and local storage.
+- `Spovinyl/SettingsView.swift` — the settings sheet: connection, account info, add record, and about.
 - `Spovinyl/Assets.xcassets` — app icon (drawn by `tools/make_icon.py`).
 - `Spovinyl/Config.swift` — Client ID, redirect URI, bundle ID.
 - `Vendor/SpotifyiOS.xcframework` — Spotify iOS SDK v5.0.1.

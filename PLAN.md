@@ -1,6 +1,6 @@
 # Spovinyl — Plan
 
-Status: M0, M1, and M2 built; the newest IPA is on the `latest-ipa` release. Release `v0.3.0` adds the crate: pinned Spotify records saved on the device, added by pasting a link, played on tap, and removed by tap-and-hold. Release `v0.3.1` reconnects to Spotify quietly, saves the access token in the Keychain, changes the room background to blue-green, and makes the record sheen brighter.
+Status: M0, M1, and M2 built, plus the start of M3; the newest IPA is on the `latest-ipa` release. Release `v0.3.0` adds the crate: pinned Spotify records saved on the device, added by pasting a link, played on tap, and removed by tap-and-hold. Release `v0.3.1` reconnects to Spotify quietly, saves the access token in the Keychain, changes the room background to blue-green, and makes the record sheen brighter. Release `v0.3.2` fills the round label with cover art. Release `v0.4.0` adds the like button and the settings sheet.
 
 ## 1. What we build
 
@@ -39,10 +39,10 @@ A blue-green listening room: the record and tonearm float on a mid-tone blue-gre
 1. **Turntable** (main, always shows what Spotify plays — also when playback was started on the phone or another device)
    - **Record:** black disc with groove rings and a light sheen. It fills the screen (about 96% of the width when height permits) and has no cabinet around it. The spin follows the playback position and stops on pause. The visual speed is 1/8 of the real 33⅓ RPM (25 degrees per second, 14.4 seconds per turn) so it looks calm. The center label holds the album art, shown still and unedited (no spin, blur, or overlay, per Spotify rules). The art fills the round label and is clipped to the circle at the four corners, as the user asked, so no square edge shows.
    - **Tonearm:** a pivot base, arm, and small rest post sit on the room background. The arm rests to the right of the record when paused/disconnected; it swings over the record when playing, with the stylus on the grooves. Drag the record or the scrubber below to seek. The scrubber below the deck is the only progress display.
-   - **Controls:** large play/pause (a round knob), previous/next, shuffle/repeat state, like (+/−). Disabled when Spotify reports a restriction (Free accounts).
+   - **Controls:** large play/pause (a round knob), previous/next, and a heart like button that adds or removes the current track from Liked Songs in Spotify. Disabled when Spotify reports a restriction (Free accounts).
    - **Footer:** "OPEN SPOTIFY" link with the Spotify icon, so the user can jump to the Spotify app. "Connected as …" shown in settings.
 2. **Crate:** a shelf of pinned records (tracks, albums, playlists, artists, podcasts). Add by pasting a full Spotify link or URI. The app reads the title, subtitle, and cover from Spotify; if that read fails, the user can give a name and the record still plays. Tap a sleeve to play it on the turntable. Tap-and-hold to remove it (the pin is removed, not the Spotify library item). Empty state explains how to add one. Opened from the `CRATE` button in the turntable header.
-3. **Connect / Settings sheet:** Connect or reconnect to Spotify, account info, add record, about + spotify.com link. Shows clear messages for: Spotify app missing, not Premium, connection lost, token expired.
+3. **Connect / Settings sheet:** Opened from the gear button in the turntable header. Connect or reconnect to Spotify, account info (account and on-demand playback state), add record, about + open.spotify.com link. Shows clear messages for: Spotify app missing, not Premium (on-demand playback limited), connection lost, token expired. Built in v0.4.0.
 
 ### Layout
 
@@ -108,7 +108,7 @@ Decisions: free Apple ID only, Spotify Premium, iPadOS 26, iPad only for daily u
 
 - **M0 — Risk check (first):** create the empty Xcode project and the GitHub Actions build. Install the app on the iPad. Add a bare Spotify connect test: login, connect, show track title/artist, play/pause. This proves the build chain, signing, and Spotify login on the real device. If login fails, test the Web API PKCE token fallback before going on.
 - **M1 — Turntable core:** now-playing state, record spin, tonearm, album art sleeve, progress, play/pause, seek, previous/next, reconnect on foreground, error states.
-- **M2 — Crate:** add/remove pinned records by URI, play them, cover images, like button (built in v0.3.0; the like button is left for M3).
+- **M2 — Crate:** add/remove pinned records by URI, play them, cover images (built in v0.3.0). Like button added in v0.4.0.
 - **M3 — Finish:** iPad/iPhone layouts, empty/error/restriction states, accessibility, Reduce Motion, app icon, settings sheet. Final personal IPA and short install notes.
 
 ## 7. Decisions (set)
@@ -157,3 +157,11 @@ Built (version 0.3.1, build 7):
 3. Background: the room background is now blue-green, so the black vinyl stands out. The groove and sheen highlights are brighter, so the slow spin is easier to see.
 4. Not yet checked on a device: Keychain reconnect after relaunch, quiet reconnect while backgrounded, and how the new background looks on the iPad.
 5. Version 0.3.2: the cover art fills the entire round center label and is clipped to the circle, so the square edge no longer shows. The art stays still; the four corners of the square are cut by the circle.
+
+## 12. Milestone 3 status (like button and settings sheet)
+
+Built (version 0.4.0, build 9):
+1. Like button: `SpotifyController` reads `track.isSaved` from the player state and adds or removes the current track in the user's Liked Songs through `SPTAppRemoteUserAPI` (`addItemToLibrary(withURI:callback:)`, `removeItemFromLibrary(withURI:callback:)`). The heart sits at the left of the transport row; it fills with the accent color when the track is saved, shows a spinner while Spotify replies, and is disabled for episodes and when no track plays. It also reads `SPTAppRemoteUserCapabilities.canPlayOnDemand` for the settings sheet.
+2. Settings sheet (`SettingsView.swift`): opened from the gear button in the turntable header. Sections: Spotify connection (status, clear messages for app missing, connection lost, token expiry hint, on-demand playback limited, Connect/Reconnect button), Spotify account note (login stays in the Spotify app), Crate (pinned count and Add record sheet), About (version/build, personal-use note, open.spotify.com link, Spotify attribution).
+3. Not yet checked on a device: like/unlike in Liked Songs, heart state after track change, the Free/Premium line, the settings sheet layout, and the nested Add record sheet.
+

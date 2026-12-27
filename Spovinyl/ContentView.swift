@@ -10,6 +10,7 @@ struct ContentView: View {
     /// Non-nil while the user drags the record or the scrubber (0...1).
     @State private var scrubFraction: Double?
     @State private var showCrate = false
+    @State private var showSettings = false
 
     var body: some View {
         GeometryReader { geo in
@@ -45,6 +46,9 @@ struct ContentView: View {
         .preferredColorScheme(.dark)
         .sheet(isPresented: $showCrate) {
             CrateView()
+        }
+        .sheet(isPresented: $showSettings) {
+            SettingsView()
         }
     }
 
@@ -191,6 +195,9 @@ struct ContentView: View {
             canSeek: spotify.canSeek && spotify.hasTrack && spotify.duration > 0,
             canSkipNext: spotify.canSkipNext,
             canSkipPrevious: spotify.canSkipPrevious,
+            isSaved: spotify.isSaved,
+            isUpdatingSaved: spotify.isUpdatingSaved,
+            canLike: spotify.canLike,
             duration: spotify.duration,
             position: shown,
             fraction: fraction,
@@ -202,12 +209,13 @@ struct ContentView: View {
             onScrubEnd: { endScrub() },
             onTogglePlayPause: { spotify.togglePlayPause() },
             onPrevious: { spotify.skipToPrevious() },
-            onNext: { spotify.skipToNext() }
+            onNext: { spotify.skipToNext() },
+            onToggleSaved: { spotify.toggleSaved() }
         )
     }
 
     private var header: some View {
-        HStack(alignment: .center, spacing: 10) {
+        HStack(alignment: .center, spacing: 8) {
             HStack(spacing: 8) {
                 Circle()
                     .fill(Theme.accent)
@@ -236,6 +244,18 @@ struct ContentView: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Open crate")
+            Button {
+                showSettings = true
+            } label: {
+                Image(systemName: "gearshape.fill")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(Theme.cream.opacity(0.85))
+                    .frame(width: 30, height: 28)
+                    .background(Capsule().fill(Theme.panel))
+                    .overlay(Capsule().strokeBorder(Theme.panelStroke, lineWidth: 1))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Open settings")
             statusPill
         }
     }

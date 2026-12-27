@@ -7,6 +7,9 @@ struct ControlBar: View {
     let canSeek: Bool
     let canSkipNext: Bool
     let canSkipPrevious: Bool
+    let isSaved: Bool
+    let isUpdatingSaved: Bool
+    let canLike: Bool
     let duration: Double
     let position: Double
     let fraction: Double
@@ -16,6 +19,7 @@ struct ControlBar: View {
     let onTogglePlayPause: () -> Void
     let onPrevious: () -> Void
     let onNext: () -> Void
+    let onToggleSaved: () -> Void
 
     var body: some View {
         VStack(spacing: 14) {
@@ -48,23 +52,57 @@ struct ControlBar: View {
                 .foregroundStyle(Theme.creamDim)
             }
 
-            HStack(spacing: 30) {
-                transportButton(
-                    systemName: "backward.end.fill",
-                    label: "Previous track",
-                    enabled: hasTrack && canSkipPrevious,
-                    action: onPrevious
-                )
-                playButton
-                transportButton(
-                    systemName: "forward.end.fill",
-                    label: "Next track",
-                    enabled: hasTrack && canSkipNext,
-                    action: onNext
-                )
+            HStack(spacing: 0) {
+                likeButton
+                Spacer(minLength: 8)
+                HStack(spacing: 18) {
+                    transportButton(
+                        systemName: "backward.end.fill",
+                        label: "Previous track",
+                        enabled: hasTrack && canSkipPrevious,
+                        action: onPrevious
+                    )
+                    playButton
+                    transportButton(
+                        systemName: "forward.end.fill",
+                        label: "Next track",
+                        enabled: hasTrack && canSkipNext,
+                        action: onNext
+                    )
+                }
+                Spacer(minLength: 8)
+                Color.clear
+                    .frame(width: 48, height: 48)
+                    .accessibilityHidden(true)
             }
             .frame(maxWidth: .infinity)
         }
+    }
+
+    private var likeButton: some View {
+        Button(action: onToggleSaved) {
+            Group {
+                if isUpdatingSaved {
+                    ProgressView()
+                        .controlSize(.small)
+                        .tint(Theme.cream)
+                } else {
+                    Image(systemName: isSaved ? "heart.fill" : "heart")
+                        .font(.system(size: 20, weight: .semibold))
+                        .foregroundStyle(isSaved ? Theme.accent : Theme.cream.opacity(canLike ? 0.85 : 0.3))
+                }
+            }
+            .frame(width: 48, height: 48)
+            .background(Circle().fill(Theme.panel))
+            .overlay(
+                Circle().strokeBorder(isSaved ? Theme.accent.opacity(0.45) : Theme.panelStroke, lineWidth: 1)
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!canLike || isUpdatingSaved)
+        .accessibilityLabel(isSaved ? "Remove from Liked Songs" : "Save to Liked Songs")
+        .accessibilityValue(isSaved ? "Saved" : "Not saved")
     }
 
     private var playButton: some View {
@@ -104,7 +142,7 @@ struct ControlBar: View {
             Image(systemName: systemName)
                 .font(.system(size: 22, weight: .semibold))
                 .foregroundStyle(Theme.cream.opacity(enabled ? 0.9 : 0.3))
-                .frame(width: 52, height: 52)
+                .frame(width: 48, height: 48)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

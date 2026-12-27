@@ -58,6 +58,11 @@ final class SpotifyController: NSObject, ObservableObject {
     @Published private(set) var canSkipNext = true
     @Published private(set) var canSkipPrevious = true
 
+    // Liked Songs state for the current track, and account plan info.
+    @Published private(set) var isSaved = false
+    @Published private(set) var isUpdatingSaved = false
+    @Published private(set) var canPlayOnDemand: Bool?
+
     @Published private(set) var errorMessage: String?
 
     private var appRemote: SPTAppRemote?
@@ -69,6 +74,7 @@ final class SpotifyController: NSObject, ObservableObject {
     var isConfigured: Bool { Config.isSpotifyConfigured }
     var isConnected: Bool { state == .connected }
     var hasTrack: Bool { !trackURI.isEmpty && !trackName.isEmpty }
+    var canLike: Bool { hasTrack && trackURI.hasPrefix("spotify:track:") }
     var canConnect: Bool { state != .authorizing && state != .connecting && state != .connected }
 
     // MARK: - Connection
@@ -263,6 +269,36 @@ final class SpotifyController: NSObject, ObservableObject {
         })
     }
 
+    /// Adds or removes the current track from the user's Liked Songs in Spotify.
+    func toggleSaved() {
+        guard state == .connected,
+              canLike,
+              !isUpdatingSaved,
+              let userAPI = appRemote?.userAPI else { return }
+        let uri = trackURI
+        let shouldSave = !isSaved
+        isUpdatingSaved = true
+        let callback: (Any?, Error?) -> Void = { [weak self] _, error in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.isUpdatingSaved = false
+                if let error {
+                    self.errorMessage = error.localizedDescription
+                    return
+                }
+                if self.trackURI == uri {
+                    self.isSaved = shouldSave
+                }
+                self.errorMessage = nil
+            }
+        }
+        if shouldSave {
+            userAPI.addItemToLibrary(withURI: uri, callback: callback)
+        } else {
+            userAPI.removeItemFromLibrary(withURI: uri, callback: callback)
+        }
+    }
+
     /// Reads the title, subtitle, and cover image for a Spotify URI from the Spotify app.
     func fetchRecordDetails(
         uri: String,
@@ -329,6 +365,10 @@ final class SpotifyController: NSObject, ObservableObject {
 
     private func apply(_ playerState: SPTAppRemotePlayerState) {
         let track = playerState.track
+        let trackChanged = track.uri != trackURI
+        if trackChanged {
+            isUpdatingSaved = false
+        }
         trackURI = track.uri
         trackName = track.name
         artistName = track.artist.name
@@ -342,6 +382,9 @@ final class SpotifyController: NSObject, ObservableObject {
         canSeek = restrictions.canSeek
         canSkipNext = restrictions.canSkipNext
         canSkipPrevious = restrictions.canSkipPrevious
+        if trackChanged || !isUpdatingSaved {
+            isSaved = track.isSaved
+        }
         errorMessage = nil
         loadArtwork(for: track)
     }
@@ -383,7 +426,17 @@ extension SpotifyController: SPTAppRemoteDelegate {
                 }
             }
         })
+        fetchCapabilities()
         refreshPlayerState()
+    }
+
+    private func fetchCapabilities() {
+        appRemote?.userAPI?.fetchCapabilities(callback: { [weak self] result, _ in
+            guard let capabilities = result as? SPTAppRemoteUserCapabilities else { return }
+            DispatchQueue.main.async {
+                self?.canPlayOnDemand = capabilities.canPlayOnDemand
+            }
+        })
     }
 
     func appRemote(_ appRemote: SPTAppRemote, didFailConnectionAttemptWithError error: Error?) {
@@ -395,6 +448,8 @@ extension SpotifyController: SPTAppRemoteDelegate {
         position = livePosition(at: now)
         positionDate = now
         isPaused = true
+        isUpdatingSaved = false
+        canPlayOnDemand = nil
         state = .disconnected
         if let error {
             errorMessage = error.localizedDescription
