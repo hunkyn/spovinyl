@@ -15,7 +15,7 @@ struct SpovinylApp: App {
                 .onChange(of: scenePhase) { _, phase in
                     switch phase {
                     case .active:
-                        spotify.reconnectIfPossible()
+                        spotify.handleForeground()
                     case .background:
                         spotify.disconnect()
                     default:

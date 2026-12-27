@@ -1,6 +1,6 @@
 # Spovinyl — Plan
 
-Status: planning only. No app code yet.
+Status: M0 and M1 built; the newest IPA is on the `latest-ipa` release.
 
 ## 1. What we build
 
@@ -130,3 +130,10 @@ User side (needed for the Spotify login test):
 1. Create the Spotify developer app: name "Spovinyl", redirect URI `spovinyl://callback`, bundle ID `com.spovinyl.app`.
 2. Send the Client ID, or set it as the repository variable `SPOTIFY_CLIENT_ID`.
 3. Install the unsigned IPA with the chosen tool on the iPad and test.
+
+## 9. Milestone 1 status
+
+Built (version 0.2.0, build 2, on `latest-ipa`):
+1. `SpotifyController`: now-playing state (track, artist, album, art, duration, position, pause state, playback restrictions), seek, previous/next, play/pause, reconnect and state refresh on foreground.
+2. Turntable screen (`ContentView`, `TurntableDeck`, `RecordView`, `TonearmView`, `SleeveView`, `ControlBar`, `Theme`): walnut plinth, record that spins from the playback position (33 1/3 RPM), tonearm that swings onto the record while playing, album art sleeve shown unchanged, progress ring, drag on the record or the scrubber to seek, play/pause knob, previous/next, connect panel, error banner, "OPEN SPOTIFY" link, Reduce Motion support (no spin, static Playing marker).
+3. Not yet checked on a device: the device test of the Spotify login and the turntable (M0 and M1).
