@@ -1,6 +1,6 @@
 # Spovinyl — Plan
 
-Status: M0 and M1 built; the newest IPA is on the `latest-ipa` release. Release `v0.2.3` removes the walnut plinth so the record fills the screen, with only the vinyl and tonearm on the dark room background.
+Status: M0, M1, and M2 built; the newest IPA is on the `latest-ipa` release. Release `v0.3.0` adds the crate: pinned Spotify records saved on the device, added by pasting a link, played on tap, and removed by tap-and-hold.
 
 ## 1. What we build
 
@@ -41,7 +41,7 @@ A warm listening room: the record and tonearm float on the dark room background,
    - **Tonearm:** a pivot base, arm, and small rest post sit on the dark background. The arm rests to the right of the record when paused/disconnected; it swings over the record when playing, with the stylus on the grooves. Drag the record or the scrubber below to seek. The scrubber below the deck is the only progress display.
    - **Controls:** large play/pause (a round knob), previous/next, shuffle/repeat state, like (+/−). Disabled when Spotify reports a restriction (Free accounts).
    - **Footer:** "OPEN SPOTIFY" link with the Spotify icon, so the user can jump to the Spotify app. "Connected as …" shown in settings.
-2. **Crate:** a shelf of pinned records (albums, playlists, liked songs). Add by pasting a Spotify link. Tap a sleeve to play it on the turntable. Tap-and-hold to remove. Empty state explains how to add one.
+2. **Crate:** a shelf of pinned records (tracks, albums, playlists, artists, podcasts). Add by pasting a full Spotify link or URI. The app reads the title, subtitle, and cover from Spotify; if that read fails, the user can give a name and the record still plays. Tap a sleeve to play it on the turntable. Tap-and-hold to remove it (the pin is removed, not the Spotify library item). Empty state explains how to add one. Opened from the `CRATE` button in the turntable header.
 3. **Connect / Settings sheet:** Connect or reconnect to Spotify, account info, add record, about + spotify.com link. Shows clear messages for: Spotify app missing, not Premium, connection lost, token expired.
 
 ### Layout
@@ -108,7 +108,7 @@ Decisions: free Apple ID only, Spotify Premium, iPadOS 26, iPad only for daily u
 
 - **M0 — Risk check (first):** create the empty Xcode project and the GitHub Actions build. Install the app on the iPad. Add a bare Spotify connect test: login, connect, show track title/artist, play/pause. This proves the build chain, signing, and Spotify login on the real device. If login fails, test the Web API PKCE token fallback before going on.
 - **M1 — Turntable core:** now-playing state, record spin, tonearm, album art sleeve, progress, play/pause, seek, previous/next, reconnect on foreground, error states.
-- **M2 — Crate:** add/remove pinned records by URI, play them, cover images, like button.
+- **M2 — Crate:** add/remove pinned records by URI, play them, cover images, like button (built in v0.3.0; the like button is left for M3).
 - **M3 — Finish:** iPad/iPhone layouts, empty/error/restriction states, accessibility, Reduce Motion, app icon, settings sheet. Final personal IPA and short install notes.
 
 ## 7. Decisions (set)
@@ -140,3 +140,11 @@ Built (version 0.2.3, build 5):
 4. Version 0.2.2 changes: the visual spin is 1/8 of the real LP speed (25 degrees per second, 14.4 seconds per turn) and still comes from the playback position, so it stays in sync with Spotify; the album art replaces the cream label text at the center of the record and stays still (Spotify rule); the sleeve card is removed and `SleeveView.swift` is deleted; song details are plain text under the deck (centered in portrait, left in landscape); the transport controls (previous, play/pause, next) sit at the bottom of the screen.
 5. Version 0.2.3 changes: the walnut plinth and its wood grain are removed; the record is sized from the deck (up to 96% of the width, or 79% of the height) so it fills the screen; the tonearm pivot, base, arm, and a small rest post sit on the dark room background; the arm rests at -25 degrees to the right of the record; song details and controls stay at the bottom on iPhone and in the right column on iPad.
 6. Not yet checked on a device: the device test of the Spotify login and the turntable (M0 and M1).
+
+## 10. Milestone 2 status
+
+Built (version 0.3.0, build 6):
+1. `RecordStore.swift`: `PinnedRecord` model (URI, kind, title, subtitle, cover PNG data) saved as JSON in `UserDefaults`; `RecordLink` turns `open.spotify.com` links (including `/intl-xx/` and `/user/<name>/playlist/<id>`) and `spotify:` URIs into a Spotify URI, with a duplicate check.
+2. `SpotifyController`: `play(uri:completion:)` asks the Spotify app to play a pinned record and updates the turntable state; `fetchRecordDetails(uri:completion:)` reads `SPTAppRemoteContentItem` title, subtitle, and cover image from the Spotify app.
+3. `CrateView.swift`: crate sheet opened from the `CRATE` header button; pinned record grid with covers shown unchanged, add sheet with Paste button and optional name, tap to play and return to the turntable, tap-and-hold to remove with a confirmation, empty state, error banner, and VoiceOver labels/actions.
+4. Not yet checked on a device: the crate flow (add, cover, play, remove) needs the real iPad and Spotify connection.

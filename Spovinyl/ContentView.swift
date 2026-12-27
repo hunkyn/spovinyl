@@ -9,6 +9,7 @@ struct ContentView: View {
 
     /// Non-nil while the user drags the record or the scrubber (0...1).
     @State private var scrubFraction: Double?
+    @State private var showCrate = false
 
     var body: some View {
         GeometryReader { geo in
@@ -42,6 +43,9 @@ struct ContentView: View {
             }
         }
         .preferredColorScheme(.dark)
+        .sheet(isPresented: $showCrate) {
+            CrateView()
+        }
     }
 
     // MARK: - Layouts
@@ -164,6 +168,24 @@ struct ContentView: View {
                     .foregroundStyle(Theme.cream.opacity(0.8))
             }
             Spacer(minLength: 8)
+            Button {
+                showCrate = true
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "square.stack.fill")
+                        .font(.caption2.weight(.semibold))
+                    Text("CRATE")
+                        .font(.caption2.weight(.semibold))
+                        .tracking(1)
+                }
+                .foregroundStyle(Theme.cream.opacity(0.85))
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(Capsule().fill(Theme.panel))
+                .overlay(Capsule().strokeBorder(Theme.panelStroke, lineWidth: 1))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Open crate")
             statusPill
         }
     }

@@ -3,12 +3,14 @@ import SwiftUI
 @main
 struct SpovinylApp: App {
     @StateObject private var spotify = SpotifyController()
+    @StateObject private var crate = RecordStore()
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some Scene {
         WindowGroup {
             ContentView()
                 .environmentObject(spotify)
+                .environmentObject(crate)
                 .onOpenURL { url in
                     spotify.handleCallbackURL(url)
                 }

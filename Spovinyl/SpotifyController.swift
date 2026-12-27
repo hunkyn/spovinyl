@@ -3,6 +3,13 @@ import Foundation
 import SpotifyiOS
 import UIKit
 
+/// Details for a pinned record, read from the Spotify app.
+struct RecordDetails {
+    let title: String
+    let subtitle: String
+    let imageData: Data?
+}
+
 /// Wrapper around the Spotify App Remote SDK.
 /// Spotify plays the audio; this object sends commands and exposes the player state to SwiftUI.
 final class SpotifyController: NSObject, ObservableObject {
@@ -189,6 +196,67 @@ final class SpotifyController: NSObject, ObservableObject {
         playerAPI.seek(toPosition: milliseconds, callback: { [weak self] _, error in
             self?.report(error)
         })
+    }
+
+    /// Plays a Spotify URI (track, album, playlist, artist, show) in the Spotify app.
+    func play(uri: String, completion: @escaping (Bool) -> Void) {
+        guard state == .connected, let playerAPI = appRemote?.playerAPI else {
+            completion(false)
+            return
+        }
+        playerAPI.play(uri, callback: { [weak self] _, error in
+            DispatchQueue.main.async {
+                if let error {
+                    self?.errorMessage = error.localizedDescription
+                    completion(false)
+                } else {
+                    self?.errorMessage = nil
+                    self?.position = 0
+                    self?.positionDate = Date()
+                    self?.isPaused = false
+                    completion(true)
+                }
+            }
+        })
+    }
+
+    /// Reads the title, subtitle, and cover image for a Spotify URI from the Spotify app.
+    func fetchRecordDetails(
+        uri: String,
+        completion: @escaping (Result<RecordDetails, Error>) -> Void
+    ) {
+        guard state == .connected, let contentAPI = appRemote?.contentAPI else {
+            completion(.failure(Self.detailsError("Connect to Spotify first.")))
+            return
+        }
+        contentAPI.fetchContentItem(forURI: uri) { [weak self] result, error in
+            if let error {
+                DispatchQueue.main.async { completion(.failure(error)) }
+                return
+            }
+            guard let item = result as? SPTAppRemoteContentItem else {
+                DispatchQueue.main.async { completion(.failure(Self.detailsError("Spotify did not return details for this link."))) }
+                return
+            }
+            let title = item.title ?? ""
+            let subtitle = item.subtitle ?? ""
+            guard let imageAPI = self?.appRemote?.imageAPI else {
+                DispatchQueue.main.async {
+                    completion(.success(RecordDetails(title: title, subtitle: subtitle, imageData: nil)))
+                }
+                return
+            }
+            imageAPI.fetchImage(forItem: item, with: CGSize(width: 400, height: 400)) { imageResult, _ in
+                let data = (imageResult as? UIImage)?.pngData()
+                DispatchQueue.main.async {
+                    completion(.success(RecordDetails(title: title, subtitle: subtitle, imageData: data)))
+                }
+            }
+        }
+    }
+
+    private static func detailsError(_ message: String) -> NSError {
+        NSError(domain: "Spovinyl", code: 1, userInfo: [NSLocalizedDescriptionKey: message])
     }
 
     func dismissError() {
