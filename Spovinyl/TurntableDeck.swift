@@ -1,16 +1,22 @@
 import Foundation
 import SwiftUI
+import UIKit
 
 /// The turntable: walnut plinth, spinning record, and the tonearm.
 /// Drag across the record to seek.
 struct TurntableDeck: View {
     /// Standard LP speed: 33 1/3 RPM = 200 degrees per second.
-    private static let degreesPerSecond = (33.0 + 1.0 / 3.0) * 6.0
+    private static let realDegreesPerSecond = (33.0 + 1.0 / 3.0) * 6.0
+    /// Visual spin: 1/8 of the real speed (25 degrees per second, 14.4 seconds per
+    /// turn), so the record looks calm. The angle still comes from the playback
+    /// position, so the record starts, stops, and seeks with Spotify.
+    private static let visualDegreesPerSecond = realDegreesPerSecond / 8.0
     /// The stylus lands this far from the record center while playing (on the grooves).
     private static let grooveRadius = 0.21
     /// Arm angle at rest: slightly right of straight down, fully inside the plinth.
     private static let restAngle = -8.0
 
+    let artwork: UIImage?
     let title: String
     let artist: String
     let position: Double      // seconds shown (interpolated or the scrub preview)
@@ -38,7 +44,7 @@ struct TurntableDeck: View {
             let playAngle = atan2(-dx, dy) * 180 / .pi
             let onRecord = isPlaying && hasTrack
             let armAngle = onRecord ? playAngle : Self.restAngle
-            let recordAngle = reduceMotion ? 0 : (position * Self.degreesPerSecond).truncatingRemainder(dividingBy: 360)
+            let recordAngle = reduceMotion ? 0 : (position * Self.visualDegreesPerSecond).truncatingRemainder(dividingBy: 360)
 
             // Arm rest: where the stylus sits when the arm is down.
             let restRad = Self.restAngle * .pi / 180
@@ -58,11 +64,11 @@ struct TurntableDeck: View {
 
                 RecordView(
                     diameter: recordD,
+                    artwork: artwork,
                     title: title,
                     artist: artist,
                     angle: recordAngle,
-                    hasTrack: hasTrack,
-                    isPlaying: isPlaying
+                    hasTrack: hasTrack
                 )
                 .position(recordCenter)
 

@@ -1,17 +1,21 @@
 import SwiftUI
+import UIKit
 
-/// The vinyl record: grooves, sheen, paper label and spindle.
-/// The angle comes from the playback position (33 1/3 RPM = 200 degrees per second).
+/// The vinyl record: grooves, sheen, album art label and spindle.
+/// The album art is shown unchanged (Spotify rule): no crop, no blur, no overlay, no animation.
+/// It stays still on the record center. The grooves and sheen turn at the visual
+/// speed set by `TurntableDeck`; the angle comes from the playback position.
 struct RecordView: View {
     let diameter: CGFloat
+    let artwork: UIImage?
     let title: String
     let artist: String
     let angle: Double
     let hasTrack: Bool
-    let isPlaying: Bool
 
     var body: some View {
-        let labelSize = diameter * 0.40
+        let labelSize = diameter * 0.48
+        let artSize = labelSize * 0.68
         ZStack {
             Circle()
                 .fill(
@@ -30,11 +34,11 @@ struct RecordView: View {
             ZStack {
                 grooves
                 sheen
-                label(size: labelSize)
             }
             .frame(width: diameter, height: diameter)
             .rotationEffect(.degrees(angle))
 
+            label(size: labelSize, artSize: artSize)
             spindle
         }
         .frame(width: diameter, height: diameter)
@@ -62,9 +66,9 @@ struct RecordView: View {
             .fill(
                 AngularGradient(
                     gradient: Gradient(colors: [
-                        .clear, Color.white.opacity(0.08), .clear, .clear,
-                        Color.white.opacity(0.045), .clear, .clear,
-                        Color.white.opacity(0.06), .clear
+                        .clear, Color.white.opacity(0.10), .clear, .clear,
+                        Color.white.opacity(0.055), .clear, .clear,
+                        Color.white.opacity(0.075), .clear
                     ]),
                     center: .center
                 )
@@ -72,7 +76,8 @@ struct RecordView: View {
             .padding(diameter * 0.03)
     }
 
-    private func label(size: CGFloat) -> some View {
+    /// Cream center label with the album art unchanged in the middle.
+    private func label(size: CGFloat, artSize: CGFloat) -> some View {
         ZStack {
             Circle()
                 .fill(
@@ -87,26 +92,27 @@ struct RecordView: View {
                 )
             Circle()
                 .strokeBorder(Color.black.opacity(0.18), lineWidth: 1)
-            VStack(spacing: size * 0.035) {
-                Text(hasTrack ? title : "Spovinyl")
-                    .font(.system(size: max(size * 0.115, 8), weight: .bold, design: .serif))
-                    .foregroundStyle(Color(red: 0.16, green: 0.11, blue: 0.08))
-                    .lineLimit(2)
-                    .multilineTextAlignment(.center)
-                    .minimumScaleFactor(0.6)
-                Rectangle()
-                    .fill(Color(red: 0.16, green: 0.11, blue: 0.08).opacity(0.35))
-                    .frame(width: size * 0.26, height: 1)
-                Text(hasTrack ? artist : (isPlaying ? "Drop the needle" : "Ready when you are"))
-                    .font(.system(size: max(size * 0.085, 7), weight: .medium))
-                    .foregroundStyle(Color(red: 0.16, green: 0.11, blue: 0.08).opacity(0.72))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.6)
+            if let artwork {
+                Image(uiImage: artwork)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: artSize, height: artSize)
+            } else {
+                placeholder(size: size)
             }
-            .frame(width: size * 0.62)
-            .padding(.bottom, size * 0.02)
         }
         .frame(width: size, height: size)
+    }
+
+    private func placeholder(size: CGFloat) -> some View {
+        VStack(spacing: size * 0.04) {
+            Image(systemName: "music.note")
+                .font(.system(size: max(size * 0.20, 12), weight: .medium))
+                .foregroundStyle(Color(red: 0.16, green: 0.11, blue: 0.08).opacity(0.55))
+            Text("Spovinyl")
+                .font(.system(size: max(size * 0.12, 8), weight: .bold, design: .serif))
+                .foregroundStyle(Color(red: 0.16, green: 0.11, blue: 0.08))
+        }
     }
 
     private var spindle: some View {
@@ -121,7 +127,7 @@ struct RecordView: View {
                 )
             )
         }
-        .frame(width: diameter * 0.035, height: diameter * 0.035)
+        .frame(width: diameter * 0.030, height: diameter * 0.030)
         .overlay(Circle().strokeBorder(Color.white.opacity(0.25), lineWidth: 0.5))
     }
 }

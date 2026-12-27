@@ -1,6 +1,6 @@
 # Spovinyl — Plan
 
-Status: M0 and M1 built; the newest IPA is on the `latest-ipa` release. Release `v0.2.1` adds tonearm fixes, a single progress control, and the app icon.
+Status: M0 and M1 built; the newest IPA is on the `latest-ipa` release. Release `v0.2.2` slows the visual spin, puts the album art on the record label, removes the sleeve card, and pins the transport controls at the bottom.
 
 ## 1. What we build
 
@@ -37,8 +37,7 @@ A warm listening room: dark walnut plinth, charcoal background, cream text, one 
 ### Screens
 
 1. **Turntable** (main, always shows what Spotify plays — also when playback was started on the phone or another device)
-   - **Record:** black disc with groove rings, spins at 33⅓ RPM while playing, slows to a stop on pause. The center label shows the track title and artist (text, not artwork).
-   - **Sleeve card:** the Spotify album art, unchanged, in a rounded square beside/behind the record. Art does not spin and is never covered (Spotify rule).
+   - **Record:** black disc with groove rings and a light sheen. The spin follows the playback position and stops on pause. The visual speed is 1/8 of the real 33⅓ RPM (25 degrees per second, 14.4 seconds per turn) so it looks calm. The center label holds the album art, shown unchanged and still (no spin, crop, blur, or overlay, per Spotify rules).
    - **Tonearm:** rests off the record when paused/disconnected; swings over the record when playing, with the stylus on the grooves. Drag the record or the scrubber below to seek. The scrubber below the deck is the only progress display.
    - **Controls:** large play/pause (a round knob), previous/next, shuffle/repeat state, like (+/−). Disabled when Spotify reports a restriction (Free accounts).
    - **Footer:** "OPEN SPOTIFY" link with the Spotify icon, so the user can jump to the Spotify app. "Connected as …" shown in settings.
@@ -47,9 +46,10 @@ A warm listening room: dark walnut plinth, charcoal background, cream text, one 
 
 ### Layout
 
-- iPad landscape: turntable left (~60%), sleeve + crate column right.
-- iPad portrait: turntable top, controls + crate below.
-- iPhone: turntable top, sleeve + controls below; crate in a second tab.
+- The vinyl is the focus of the screen.
+- iPad landscape: turntable left (largest part), song details and controls in a column on the right.
+- iPad portrait: turntable top, song details as plain text below (no card), transport controls at the bottom.
+- iPhone: turntable top, song details as plain text below (no card), transport controls at the bottom; crate in a second tab.
 - Universal app (iPhone + iPad), adaptive with size classes.
 
 ### Motion and sound
@@ -80,7 +80,7 @@ A warm listening room: dark walnut plinth, charcoal background, cream text, one 
   - `PlaybackModel`: UI state built from `SPTAppRemotePlayerState` — title, artist, album, duration, isPaused, restrictions, shuffle/repeat, artwork `UIImage`.
   - `VinylClock`: adds elapsed time to the last known position while playing (Spotify only sends state changes, not ticks). Drives record spin and progress.
   - `RecordStore`: pinned records saved in `UserDefaults` (URI, title, image).
-  - Views: `TurntableView`, `RecordView`, `TonearmView`, `SleeveView`, `ControlBar`, `CrateView`, `ConnectSheet`.
+  - Views: `TurntableView`, `RecordView`, `TonearmView`, `ControlBar`, `CrateView`, `ConnectSheet`.
 - **Data flow:** UI action → `SpotifyController` → Spotify app. Spotify app → SDK callbacks → `PlaybackModel` → views.
 - **Lifecycle:** on foreground, reconnect and fetch state; if the token expired, run the authorize flow again (or refresh silently when using the Web API fallback token).
 - **Info.plist:** URL scheme for the redirect URI; `LSApplicationQueriesSchemes` = `spotify`; `NSAppTransportSecurity` default. No special entitlements.
@@ -133,8 +133,9 @@ User side (needed for the Spotify login test):
 
 ## 9. Milestone 1 status
 
-Built (version 0.2.1, build 3):
+Built (version 0.2.2, build 4):
 1. `SpotifyController`: now-playing state (track, artist, album, art, duration, position, pause state, playback restrictions), seek, previous/next, play/pause, reconnect and state refresh on foreground.
-2. Turntable screen (`ContentView`, `TurntableDeck`, `RecordView`, `TonearmView`, `SleeveView`, `ControlBar`, `Theme`): walnut plinth, record that spins from the playback position at the standard LP speed (33 1/3 RPM = 200 degrees per second), tonearm, album art sleeve shown unchanged, scrubber below with time labels, drag on the record or the scrubber to seek, play/pause knob, previous/next, connect panel, error banner, "OPEN SPOTIFY" link, Reduce Motion support (no spin, static Playing marker), app icon (`Spovinyl/Assets.xcassets`, drawn by `tools/make_icon.py`).
-3. Version 0.2.1 fixes: the tonearm angles come from the pivot and record center, so the stylus lands on the grooves while playing; the arm rests on a small post on the plinth when not playing, fully visible; the progress ring on the record is removed (one progress control below); the spin updates at 60 Hz for a smoother turn.
-4. Not yet checked on a device: the device test of the Spotify login and the turntable (M0 and M1).
+2. Turntable screen (`ContentView`, `TurntableDeck`, `RecordView`, `TonearmView`, `ControlBar`, `Theme`): walnut plinth, record whose angle comes from the playback position, tonearm, scrubber with time labels, drag on the record or the scrubber to seek, play/pause knob, previous/next, connect panel, error banner, "OPEN SPOTIFY" link, Reduce Motion support (no spin, static Playing marker), app icon (`Spovinyl/Assets.xcassets`, drawn by `tools/make_icon.py`).
+3. Version 0.2.1 fixes: the tonearm angles come from the pivot and record center, so the stylus lands on the grooves while playing; the arm rests on a small post on the plinth when not playing, fully visible; the progress ring on the record is removed (one progress control below); the spin updates at 60 Hz.
+4. Version 0.2.2 changes: the visual spin is 1/8 of the real LP speed (25 degrees per second, 14.4 seconds per turn) and still comes from the playback position, so it stays in sync with Spotify; the album art replaces the cream label text at the center of the record and stays still (Spotify rule); the sleeve card is removed and `SleeveView.swift` is deleted; song details are plain text under the deck (centered in portrait, left in landscape); the transport controls (previous, play/pause, next) sit at the bottom of the screen.
+5. Not yet checked on a device: the device test of the Spotify login and the turntable (M0 and M1).

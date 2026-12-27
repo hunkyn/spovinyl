@@ -1,6 +1,8 @@
 import SwiftUI
 
 /// Milestone 1: the turntable screen.
+/// The vinyl is the focus. Song details are plain text under the deck (no card),
+/// and the transport controls sit at the bottom of the screen.
 struct ContentView: View {
     @EnvironmentObject private var spotify: SpotifyController
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -23,9 +25,9 @@ struct ContentView: View {
                     let shown = displaySeconds(live: live)
                     let fraction = displayFraction(live: live)
                     if isLandscape {
-                        landscape(shown: shown, fraction: fraction)
+                        landscape(shown: shown, fraction: fraction, height: geo.size.height)
                     } else {
-                        portrait(width: geo.size.width, shown: shown, fraction: fraction)
+                        portrait(shown: shown, fraction: fraction)
                     }
                 }
             }
@@ -44,75 +46,73 @@ struct ContentView: View {
 
     // MARK: - Layouts
 
-    private func landscape(shown: Double, fraction: Double) -> some View {
+    private func landscape(shown: Double, fraction: Double, height: CGFloat) -> some View {
         HStack(alignment: .center, spacing: 28) {
             deck(shown: shown)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-            sidebar(shown: shown, fraction: fraction)
+            if height < 520 {
+                ScrollView(showsIndicators: false) {
+                    sidebar(shown: shown, fraction: fraction, pinned: false)
+                }
+                .frame(width: 340)
+            } else {
+                sidebar(shown: shown, fraction: fraction, pinned: true)
+                    .frame(width: 340)
+            }
         }
         .padding(.horizontal, 28)
         .padding(.vertical, 22)
     }
 
-    private func sidebar(shown: Double, fraction: Double) -> some View {
-        ScrollView(showsIndicators: false) {
-            VStack(alignment: .leading, spacing: 16) {
-                header
-                SleeveView(artwork: spotify.artwork, title: spotify.trackName, artist: spotify.artistName)
-                    .frame(maxWidth: 280)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                trackText
-                if spotify.isConnected {
-                    controls(shown: shown, fraction: fraction)
-                } else {
-                    connectPanel
-                }
-                errorBanner
-                footer
+    private func sidebar(shown: Double, fraction: Double, pinned: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            header
+            if pinned {
+                Spacer(minLength: 6)
             }
-            .padding(.vertical, 6)
+            trackText(centered: false)
+            footer(centered: false)
+            errorBanner
+            if spotify.isConnected {
+                controls(shown: shown, fraction: fraction)
+            } else {
+                connectPanel
+            }
         }
-        .frame(width: 340)
+        .padding(.vertical, 6)
     }
 
-    private func portrait(width: CGFloat, shown: Double, fraction: Double) -> some View {
-        let sleeveSize = min(150, max(96, width * 0.28))
-        return ScrollView(showsIndicators: false) {
-            VStack(spacing: 18) {
-                header
-                deck(shown: shown)
-                    .frame(maxWidth: 620)
-                HStack(alignment: .top, spacing: 16) {
-                    SleeveView(artwork: spotify.artwork, title: spotify.trackName, artist: spotify.artistName)
-                        .frame(width: sleeveSize, height: sleeveSize)
-                    trackText
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .frame(maxWidth: 620)
+    private func portrait(shown: Double, fraction: Double) -> some View {
+        VStack(spacing: 0) {
+            header
+                .padding(.horizontal, 20)
+                .padding(.top, 8)
+            deck(shown: shown)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+            VStack(spacing: 12) {
+                trackText(centered: true)
+                footer(centered: true)
+                errorBanner
                 if spotify.isConnected {
                     controls(shown: shown, fraction: fraction)
-                        .frame(maxWidth: 620)
                 } else {
                     connectPanel
-                        .frame(maxWidth: 620)
                 }
-                errorBanner
-                    .frame(maxWidth: 620)
-                footer
-                    .frame(maxWidth: 620)
             }
-            .padding(.horizontal, 20)
-            .padding(.top, 10)
-            .padding(.bottom, 26)
-            .frame(maxWidth: 660)
-            .frame(maxWidth: .infinity)
+            .padding(.horizontal, 24)
+            .padding(.bottom, 10)
         }
+        .frame(maxWidth: 760)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     // MARK: - Pieces
 
     private func deck(shown: Double) -> some View {
         TurntableDeck(
+            artwork: spotify.artwork,
             title: spotify.trackName,
             artist: spotify.artistName,
             position: shown,
@@ -193,8 +193,8 @@ struct ContentView: View {
         .accessibilityLabel("Spotify status: \(spotify.state.label)")
     }
 
-    private var trackText: some View {
-        VStack(alignment: .leading, spacing: 4) {
+    private func trackText(centered: Bool) -> some View {
+        VStack(alignment: centered ? .center : .leading, spacing: 4) {
             if spotify.hasTrack {
                 Text(spotify.trackName)
                     .font(.title3.weight(.semibold))
@@ -231,6 +231,8 @@ struct ContentView: View {
                     .foregroundStyle(Theme.creamDim)
             }
         }
+        .multilineTextAlignment(centered ? .center : .leading)
+        .frame(maxWidth: .infinity, alignment: centered ? .center : .leading)
     }
 
     @ViewBuilder
@@ -337,12 +339,14 @@ struct ContentView: View {
         }
     }
 
-    private var footer: some View {
+    private func footer(centered: Bool) -> some View {
         HStack(spacing: 10) {
             Text("Playback by Spotify")
                 .font(.caption2)
                 .foregroundStyle(Theme.creamDim)
-            Spacer(minLength: 0)
+            if !centered {
+                Spacer(minLength: 0)
+            }
             Link(destination: URL(string: "https://open.spotify.com")!) {
                 HStack(spacing: 5) {
                     Image(systemName: "arrow.up.right.square")
@@ -357,6 +361,7 @@ struct ContentView: View {
             }
             .accessibilityLabel("Open Spotify")
         }
+        .frame(maxWidth: .infinity, alignment: centered ? .center : .leading)
     }
 
     // MARK: - State helpers
