@@ -78,6 +78,8 @@ jobs:
           ls -lh Spovinyl.ipa
           unzip -l Spovinyl.ipa | grep -q "Payload/Spovinyl.app/Frameworks/SpotifyiOS.framework/SpotifyiOS" \
             || { echo "SpotifyiOS.framework is missing from the IPA"; exit 1; }
+          ls "$APP"/AppIcon*.png >/dev/null 2>&1 \
+            || { echo "App icon is missing from the app bundle"; exit 1; }
           echo "IPA is ready."
 
       - name: Upload IPA artifact

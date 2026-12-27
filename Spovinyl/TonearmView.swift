@@ -1,15 +1,20 @@
 import SwiftUI
 
-/// The tonearm. The view is `length` tall with the pivot at the top center.
-/// Rotate it around the top anchor: negative angles swing the needle left onto the record,
-/// positive angles swing it right to rest.
+/// The tonearm. The view is `length` tall, with the pivot at the top center and
+/// the stylus tip at the bottom center.
+/// Rotate it around the top anchor: positive angles swing the needle left (clockwise)
+/// onto the record, negative angles swing it right to rest.
 struct TonearmView: View {
     let length: CGFloat
 
     var body: some View {
-        ZStack(alignment: .top) {
+        let tube = max(5, length * 0.036)
+        let headW = max(20, length * 0.13)
+        let headH = max(34, length * 0.24)
+        let frameW = max(60, headW * 2.5)
+        return ZStack(alignment: .top) {
             // Counterweight behind the pivot.
-            RoundedRectangle(cornerRadius: 6, style: .continuous)
+            RoundedRectangle(cornerRadius: headW * 0.3, style: .continuous)
                 .fill(
                     LinearGradient(
                         colors: [Color(white: 0.40), Color(white: 0.14), Color(white: 0.26)],
@@ -17,10 +22,10 @@ struct TonearmView: View {
                         endPoint: .trailing
                     )
                 )
-                .frame(width: 24, height: 44)
-                .offset(y: -36)
+                .frame(width: headW, height: headH)
+                .offset(y: -headH * 0.82)
 
-            // Arm tube.
+            // Arm tube, from the pivot down to the headshell.
             Capsule()
                 .fill(
                     LinearGradient(
@@ -29,11 +34,11 @@ struct TonearmView: View {
                         endPoint: .trailing
                     )
                 )
-                .frame(width: 7, height: length)
+                .frame(width: tube, height: max(length - headH * 0.55, tube))
 
-            // Headshell with a small accent stripe and stylus.
+            // Headshell with a small accent stripe.
             ZStack {
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                RoundedRectangle(cornerRadius: headW * 0.25, style: .continuous)
                     .fill(
                         LinearGradient(
                             colors: [Color(white: 0.24), Color(white: 0.07)],
@@ -43,19 +48,19 @@ struct TonearmView: View {
                     )
                 RoundedRectangle(cornerRadius: 2)
                     .fill(Theme.accent)
-                    .frame(width: 20, height: 4)
-                    .offset(y: -9)
+                    .frame(width: headW * 0.8, height: max(3, headH * 0.1))
+                    .offset(y: -headH * 0.2)
             }
-            .frame(width: 24, height: 44)
-            .overlay(alignment: .bottom) {
-                Capsule()
-                    .fill(Color(white: 0.75))
-                    .frame(width: 3, height: 10)
-                    .offset(y: 8)
-            }
-            .offset(y: length - 24)
+            .frame(width: headW, height: headH)
+            .offset(y: length - headH * 1.22)
+
+            // Stylus. The tip sits at the bottom edge of the view, `length` from the pivot.
+            Capsule()
+                .fill(Color(white: 0.75))
+                .frame(width: max(3, tube * 0.5), height: headH * 0.24)
+                .offset(y: length - headH * 0.24)
         }
-        .frame(width: 60, height: length, alignment: .top)
+        .frame(width: frameW, height: length, alignment: .top)
     }
 }
 

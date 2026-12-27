@@ -15,7 +15,7 @@ struct ContentView: View {
                 RoomBackground()
                 TimelineView(
                     .animation(
-                        minimumInterval: reduceMotion ? 0.25 : 1.0 / 30.0,
+                        minimumInterval: reduceMotion ? 0.25 : 1.0 / 60.0,
                         paused: spotify.isPaused
                     )
                 ) { context in
@@ -116,10 +116,8 @@ struct ContentView: View {
             title: spotify.trackName,
             artist: spotify.artistName,
             position: shown,
-            duration: spotify.duration,
             isPlaying: !spotify.isPaused && spotify.isConnected && spotify.hasTrack,
             hasTrack: spotify.hasTrack,
-            isScrubbing: scrubFraction != nil,
             reduceMotion: reduceMotion,
             onScrubChange: { value in
                 guard spotify.canSeek, spotify.hasTrack, spotify.duration > 0 else { return }

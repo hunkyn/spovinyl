@@ -1,16 +1,21 @@
 import Foundation
 import SwiftUI
 
-/// The turntable: walnut plinth, spinning record with a progress ring, and the tonearm.
+/// The turntable: walnut plinth, spinning record, and the tonearm.
 /// Drag across the record to seek.
 struct TurntableDeck: View {
+    /// Standard LP speed: 33 1/3 RPM = 200 degrees per second.
+    private static let degreesPerSecond = (33.0 + 1.0 / 3.0) * 6.0
+    /// The stylus lands this far from the record center while playing (on the grooves).
+    private static let grooveRadius = 0.21
+    /// Arm angle at rest: slightly right of straight down, fully inside the plinth.
+    private static let restAngle = -8.0
+
     let title: String
     let artist: String
     let position: Double      // seconds shown (interpolated or the scrub preview)
-    let duration: Double
     let isPlaying: Bool
     let hasTrack: Bool
-    let isScrubbing: Bool
     let reduceMotion: Bool
     let onScrubChange: (Double) -> Void
     let onScrubEnd: (Double) -> Void
@@ -21,15 +26,26 @@ struct TurntableDeck: View {
             let H = geo.size.height
             let recordD = 0.68 * H
             let recordCenter = CGPoint(x: 0.40 * W, y: 0.54 * H)
-            let pivot = CGPoint(x: 0.86 * W, y: 0.13 * H)
-            let armLength = 0.59 * H
-            let playAngle = -37.5
-            let restAngle = 2.5
+            let pivot = CGPoint(x: 0.86 * W, y: 0.22 * H)
+
+            // Arm geometry. Derive the playing angle from the pivot and the record
+            // center, so the stylus lands on the grooves at any deck size.
+            let dx = Double(recordCenter.x - pivot.x)
+            let dy = Double(recordCenter.y - pivot.y)
+            let pivotToCenter = hypot(dx, dy)
+            let armLength = CGFloat(max(pivotToCenter - Self.grooveRadius * Double(H), 0.2 * Double(H)))
+            // Positive angles swing the arm clockwise (left, onto the record).
+            let playAngle = atan2(-dx, dy) * 180 / .pi
             let onRecord = isPlaying && hasTrack
-            let armAngle = onRecord ? playAngle : restAngle
-            let progress = duration > 0 ? min(max(position / duration, 0), 1) : 0
-            let recordAngle = reduceMotion ? 0 : (position * 200.0).truncatingRemainder(dividingBy: 360)
-            let ringD = recordD + max(14, 0.035 * H)
+            let armAngle = onRecord ? playAngle : Self.restAngle
+            let recordAngle = reduceMotion ? 0 : (position * Self.degreesPerSecond).truncatingRemainder(dividingBy: 360)
+
+            // Arm rest: where the stylus sits when the arm is down.
+            let restRad = Self.restAngle * .pi / 180
+            let restCradle = CGPoint(
+                x: pivot.x + CGFloat(-sin(restRad)) * armLength * 0.82,
+                y: pivot.y + CGFloat(cos(restRad)) * armLength * 0.82
+            )
 
             ZStack(alignment: .topLeading) {
                 plinth(width: W, height: H)
@@ -38,10 +54,6 @@ struct TurntableDeck: View {
                 Circle()
                     .fill(Color.black.opacity(0.35))
                     .frame(width: recordD + 0.06 * H, height: recordD + 0.06 * H)
-                    .position(recordCenter)
-
-                progressRing(progress: progress)
-                    .frame(width: ringD, height: ringD)
                     .position(recordCenter)
 
                 RecordView(
@@ -60,7 +72,12 @@ struct TurntableDeck: View {
                     .contentShape(Circle())
                     .frame(width: recordD, height: recordD)
                     .position(recordCenter)
-                    .gesture(scrubGesture(diameter: recordD, enabled: hasTrack && duration > 0))
+                    .gesture(scrubGesture(diameter: recordD, enabled: hasTrack))
+                    .accessibilityHidden(true)
+
+                // Arm rest post, under the tonearm.
+                armRest(height: H)
+                    .position(restCradle)
                     .accessibilityHidden(true)
 
                 TonearmView(length: armLength)
@@ -132,20 +149,26 @@ struct TurntableDeck: View {
         .shadow(color: .black.opacity(0.6), radius: height * 0.06, x: 0, y: height * 0.045)
     }
 
-    private func progressRing(progress: Double) -> some View {
-        let fraction = min(max(progress, 0), 1)
+    /// Small post on the plinth that holds the arm when it rests.
+    private func armRest(height: CGFloat) -> some View {
+        let w = max(16, height * 0.05)
+        let h = max(11, height * 0.036)
         return ZStack {
-            Circle()
-                .stroke(Color.white.opacity(0.07), lineWidth: 3)
-            Circle()
-                .trim(from: 0, to: fraction)
-                .stroke(
-                    Theme.accent,
-                    style: StrokeStyle(lineWidth: isScrubbing ? 5 : 3.5, lineCap: .round)
+            Capsule()
+                .fill(
+                    LinearGradient(
+                        colors: [Color(white: 0.36), Color(white: 0.10)],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
                 )
-                .rotationEffect(.degrees(-90))
-                .shadow(color: Theme.accent.opacity(0.55), radius: 4)
+            Capsule()
+                .fill(Color.black.opacity(0.45))
+                .frame(width: w * 0.55, height: h * 0.35)
+                .offset(y: -h * 0.12)
         }
+        .frame(width: w, height: h)
+        .shadow(color: .black.opacity(0.5), radius: h * 0.2, x: 0, y: h * 0.15)
     }
 
     private func scrubGesture(diameter: CGFloat, enabled: Bool) -> some Gesture {

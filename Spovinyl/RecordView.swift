@@ -87,11 +87,6 @@ struct RecordView: View {
                 )
             Circle()
                 .strokeBorder(Color.black.opacity(0.18), lineWidth: 1)
-            Circle()
-                .trim(from: 0.06, to: 0.30)
-                .stroke(Theme.accent, style: StrokeStyle(lineWidth: size * 0.035, lineCap: .round))
-                .padding(size * 0.055)
-                .rotationEffect(.degrees(-90))
             VStack(spacing: size * 0.035) {
                 Text(hasTrack ? title : "Spovinyl")
                     .font(.system(size: max(size * 0.115, 8), weight: .bold, design: .serif))
