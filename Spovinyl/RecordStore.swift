@@ -58,6 +58,14 @@ final class RecordStore: ObservableObject {
         save()
     }
 
+    /// Changes the name shown in the crate. The Spotify link stays the same.
+    func rename(_ record: PinnedRecord, to title: String) {
+        let clean = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty, let index = records.firstIndex(where: { $0.id == record.id }) else { return }
+        records[index].title = clean
+        save()
+    }
+
     private func load() {
         guard let data = defaults.data(forKey: key) else { return }
         records = (try? JSONDecoder().decode([PinnedRecord].self, from: data)) ?? []

@@ -35,6 +35,22 @@ struct ContentView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+        .overlay(alignment: .top) {
+            if let note = spotify.likeNote {
+                Text(note)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(Theme.cream)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(Capsule().fill(Color.black.opacity(0.55)))
+                    .overlay(Capsule().strokeBorder(Theme.panelStroke, lineWidth: 1))
+                    .padding(.top, 54)
+                    .transition(.opacity)
+                    .allowsHitTesting(false)
+                    .accessibilityLabel(note)
+            }
+        }
+        .animation(.easeInOut(duration: 0.2), value: spotify.likeNote)
         .onChange(of: spotify.trackURI) { _, _ in
             scrubFraction = nil
         }
@@ -79,7 +95,6 @@ struct ContentView: View {
                 Spacer(minLength: 6)
             }
             trackText(centered: false)
-            footer(centered: false)
             errorBanner
             playbackSection(shown: shown, fraction: fraction)
         }
@@ -97,7 +112,6 @@ struct ContentView: View {
                 .padding(.vertical, 4)
             VStack(spacing: 10) {
                 trackText(centered: true)
-                footer(centered: true)
                 errorBanner
                 playbackSection(shown: shown, fraction: fraction)
             }
@@ -160,7 +174,7 @@ struct ContentView: View {
                         .font(.footnote)
                         .foregroundStyle(Theme.creamDim)
                     Button {
-                        spotify.connect()
+                        spotify.connectOrReconnect()
                     } label: {
                         Text("Reconnect")
                             .font(.caption.weight(.semibold))
@@ -198,6 +212,10 @@ struct ContentView: View {
             isSaved: spotify.isSaved,
             isUpdatingSaved: spotify.isUpdatingSaved,
             canLike: spotify.canLike,
+            isShuffling: spotify.isShuffling,
+            canToggleShuffle: spotify.canToggleShuffle,
+            repeatState: spotify.repeatState,
+            canRepeat: spotify.canRepeat,
             duration: spotify.duration,
             position: shown,
             fraction: fraction,
@@ -210,34 +228,49 @@ struct ContentView: View {
             onTogglePlayPause: { spotify.togglePlayPause() },
             onPrevious: { spotify.skipToPrevious() },
             onNext: { spotify.skipToNext() },
-            onToggleSaved: { spotify.toggleSaved() }
+            onToggleSaved: { spotify.toggleSaved() },
+            onToggleShuffle: { spotify.toggleShuffle() },
+            onCycleRepeat: { spotify.cycleRepeat() }
         )
     }
 
     private var header: some View {
+        ViewThatFits(in: .horizontal) {
+            headerRow(showBrand: true, showCrateTitle: true)
+            headerRow(showBrand: true, showCrateTitle: false)
+            headerRow(showBrand: false, showCrateTitle: false)
+        }
+    }
+
+    private func headerRow(showBrand: Bool, showCrateTitle: Bool) -> some View {
         HStack(alignment: .center, spacing: 8) {
-            HStack(spacing: 8) {
-                Circle()
-                    .fill(Theme.accent)
-                    .frame(width: 8, height: 8)
-                Text("SPOVINYL")
-                    .font(.caption.weight(.bold))
-                    .tracking(3.5)
-                    .foregroundStyle(Theme.cream.opacity(0.8))
+            if showBrand {
+                HStack(spacing: 8) {
+                    Circle()
+                        .fill(Theme.accent)
+                        .frame(width: 8, height: 8)
+                    Text("SPOVINYL")
+                        .font(.caption.weight(.bold))
+                        .tracking(3.5)
+                        .foregroundStyle(Theme.cream.opacity(0.8))
+                        .fixedSize()
+                }
             }
-            Spacer(minLength: 8)
+            Spacer(minLength: 4)
             Button {
                 showCrate = true
             } label: {
                 HStack(spacing: 6) {
                     Image(systemName: "square.stack.fill")
                         .font(.caption2.weight(.semibold))
-                    Text("CRATE")
-                        .font(.caption2.weight(.semibold))
-                        .tracking(1)
+                    if showCrateTitle {
+                        Text("CRATE")
+                            .font(.caption2.weight(.semibold))
+                            .tracking(1)
+                    }
                 }
                 .foregroundStyle(Theme.cream.opacity(0.85))
-                .padding(.horizontal, 10)
+                .padding(.horizontal, showCrateTitle ? 10 : 8)
                 .padding(.vertical, 6)
                 .background(Capsule().fill(Theme.panel))
                 .overlay(Capsule().strokeBorder(Theme.panelStroke, lineWidth: 1))
@@ -299,12 +332,6 @@ struct ContentView: View {
                     .font(.footnote)
                     .foregroundStyle(Theme.creamDim)
                     .lineLimit(1)
-                if !spotify.contextTitle.isEmpty {
-                    Text("From \(spotify.contextTitle)")
-                        .font(.caption)
-                        .foregroundStyle(Theme.creamDim)
-                        .lineLimit(1)
-                }
             } else if spotify.isConnected {
                 Text("Nothing playing")
                     .font(.title3.weight(.semibold))
@@ -345,7 +372,7 @@ struct ContentView: View {
             VStack(alignment: .leading, spacing: 12) {
                 connectMessage
                 Button {
-                    spotify.connect()
+                    spotify.connectOrReconnect()
                 } label: {
                     HStack(spacing: 8) {
                         if isBusy {
@@ -386,8 +413,14 @@ struct ContentView: View {
                 .font(.footnote)
                 .foregroundStyle(Theme.error)
                 .fixedSize(horizontal: false, vertical: true)
+            if spotify.needsReauthorization {
+                Text("Tap Allow access again and sign in with Spotify.")
+                    .font(.footnote)
+                    .foregroundStyle(Theme.creamDim)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         } else if spotify.state == .authorizing {
-            Text("Switch to the Spotify app and allow access. You return to Spovinyl automatically.")
+            Text("Sign in to Spotify in the window that opens. You return to Spovinyl automatically.")
                 .font(.footnote)
                 .foregroundStyle(Theme.creamDim)
                 .fixedSize(horizontal: false, vertical: true)
@@ -435,31 +468,6 @@ struct ContentView: View {
         }
     }
 
-    private func footer(centered: Bool) -> some View {
-        HStack(spacing: 10) {
-            Text("Playback by Spotify")
-                .font(.caption2)
-                .foregroundStyle(Theme.creamDim)
-            if !centered {
-                Spacer(minLength: 0)
-            }
-            Link(destination: URL(string: "https://open.spotify.com")!) {
-                HStack(spacing: 5) {
-                    Image(systemName: "arrow.up.right.square")
-                    Text("OPEN SPOTIFY")
-                        .tracking(1)
-                }
-                .font(.caption2.weight(.semibold))
-                .foregroundStyle(Theme.accent)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 6)
-                .background(Capsule().fill(Theme.accent.opacity(0.12)))
-            }
-            .accessibilityLabel("Open Spotify")
-        }
-        .frame(maxWidth: .infinity, alignment: centered ? .center : .leading)
-    }
-
     // MARK: - State helpers
 
     private var isBusy: Bool {
@@ -493,7 +501,7 @@ struct ContentView: View {
         case .connecting:
             return "Connecting..."
         case .failed:
-            return "Try again"
+            return spotify.needsReauthorization ? "Allow access again" : "Try again"
         default:
             return "Connect to Spotify"
         }

@@ -1,14 +1,22 @@
 import Foundation
 import Security
 
-/// Saves the Spotify access token in the Keychain so the app can reconnect
-/// after a relaunch without the Spotify login screen.
+/// Spotify tokens kept in the Keychain. The refresh token lets the app renew
+/// the access token without a new sign-in.
+struct SpotifyTokens: Codable {
+    var accessToken: String
+    var refreshToken: String?
+    var expiresAt: Date?
+}
+
+/// Saves Spotify tokens in the Keychain so the app can reconnect after a
+/// relaunch or after the access token expires.
 enum TokenStore {
     private static let service = "com.spovinyl.app"
     private static let account = "spotify-access-token"
 
-    static func save(_ token: String) {
-        let data = Data(token.utf8)
+    static func save(_ tokens: SpotifyTokens) {
+        guard let data = try? JSONEncoder().encode(tokens) else { return }
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
@@ -26,7 +34,7 @@ enum TokenStore {
         }
     }
 
-    static func load() -> String? {
+    static func load() -> SpotifyTokens? {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
@@ -37,6 +45,22 @@ enum TokenStore {
         var result: AnyObject?
         let status = SecItemCopyMatching(query as CFDictionary, &result)
         guard status == errSecSuccess, let data = result as? Data else { return nil }
-        return String(data: data, encoding: .utf8)
+        if let tokens = try? JSONDecoder().decode(SpotifyTokens.self, from: data) {
+            return tokens
+        }
+        // Older builds saved only the access token as plain text.
+        if let raw = String(data: data, encoding: .utf8), !raw.isEmpty {
+            return SpotifyTokens(accessToken: raw, refreshToken: nil, expiresAt: nil)
+        }
+        return nil
+    }
+
+    static func clear() {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account
+        ]
+        SecItemDelete(query as CFDictionary)
     }
 }

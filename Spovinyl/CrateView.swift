@@ -10,6 +10,9 @@ struct CrateView: View {
 
     @State private var showAdd = false
     @State private var recordToRemove: PinnedRecord?
+    @State private var recordMenu: PinnedRecord?
+    @State private var recordToRename: PinnedRecord?
+    @State private var renameText = ""
     @State private var message: String?
     @State private var playingID: UUID?
 
@@ -43,8 +46,62 @@ struct CrateView: View {
                 .frame(maxWidth: 920)
                 .frame(maxWidth: .infinity)
             }
+            .confirmationDialog(
+                recordMenu?.title ?? "Record options",
+                isPresented: Binding(
+                    get: { recordMenu != nil },
+                    set: { if !$0 { recordMenu = nil } }
+                ),
+                titleVisibility: .visible,
+                presenting: recordMenu
+            ) { record in
+                Button("Play on turntable") {
+                    recordMenu = nil
+                    play(record)
+                }
+                Button("Rename…") {
+                    recordMenu = nil
+                    renameText = record.title
+                    recordToRename = record
+                }
+                Button("Open in Spotify") {
+                    recordMenu = nil
+                    openInSpotify(record)
+                }
+                Button("Remove from crate", role: .destructive) {
+                    recordMenu = nil
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                        recordToRemove = record
+                    }
+                }
+                Button("Cancel", role: .cancel) {
+                    recordMenu = nil
+                }
+            } message: { record in
+                Text("Choose what to do with “\(record.title)”")
+            }
         }
         .preferredColorScheme(.dark)
+        .alert(
+            "Rename record",
+            isPresented: Binding(
+                get: { recordToRename != nil },
+                set: { if !$0 { recordToRename = nil } }
+            )
+        ) {
+            TextField("Name", text: $renameText)
+            Button("Save") {
+                if let record = recordToRename {
+                    crate.rename(record, to: renameText)
+                }
+                recordToRename = nil
+            }
+            Button("Cancel", role: .cancel) {
+                recordToRename = nil
+            }
+        } message: {
+            Text("This changes only the name in your crate.")
+        }
         .sheet(isPresented: $showAdd) {
             AddRecordView()
         }
@@ -215,87 +272,183 @@ struct CrateView: View {
     }
 
     private func recordCard(_ record: PinnedRecord) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(
-                        LinearGradient(
-                            colors: [
-                                Color(red: 0.16, green: 0.13, blue: 0.11),
-                                Color(red: 0.08, green: 0.065, blue: 0.055)
-                            ],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        )
-                    )
-                if let data = record.imageData, let image = UIImage(data: data) {
-                    Image(uiImage: image)
-                        .resizable()
-                        .scaledToFit()
-                        .padding(7)
-                } else {
-                    VStack(spacing: 6) {
-                        Image(systemName: RecordLink.symbol(forKind: record.kind))
-                            .font(.system(size: 28, weight: .medium))
-                        Text(RecordLink.label(forKind: record.kind))
-                            .font(.caption2.weight(.medium))
-                    }
-                    .foregroundStyle(Theme.cream.opacity(0.5))
-                }
-                if playingID == record.id {
+        let current = isCurrent(record)
+        return VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: 8) {
+                ZStack {
                     RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .fill(Color.black.opacity(0.35))
-                    ProgressView()
-                        .tint(Theme.cream)
+                        .fill(
+                            LinearGradient(
+                                colors: [
+                                    Color(red: 0.16, green: 0.13, blue: 0.11),
+                                    Color(red: 0.08, green: 0.065, blue: 0.055)
+                                ],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            )
+                        )
+                    if let data = record.imageData, let image = UIImage(data: data) {
+                        Image(uiImage: image)
+                            .resizable()
+                            .scaledToFit()
+                            .padding(7)
+                    } else {
+                        VStack(spacing: 6) {
+                            Image(systemName: RecordLink.symbol(forKind: record.kind))
+                                .font(.system(size: 28, weight: .medium))
+                            Text(RecordLink.label(forKind: record.kind))
+                                .font(.caption2.weight(.medium))
+                        }
+                        .foregroundStyle(Theme.cream.opacity(0.5))
+                    }
+                    if playingID == record.id {
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .fill(Color.black.opacity(0.35))
+                        ProgressView()
+                            .tint(Theme.cream)
+                    }
+                }
+                .aspectRatio(1, contentMode: .fit)
+                .overlay(
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .strokeBorder(
+                            current ? Theme.accent.opacity(0.75) : Color.white.opacity(0.10),
+                            lineWidth: current ? 2 : 1
+                        )
+                )
+                .shadow(color: .black.opacity(0.45), radius: 10, x: 0, y: 6)
+
+                Text(record.title)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Theme.cream)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                if !record.subtitle.isEmpty {
+                    Text(record.subtitle)
+                        .font(.caption)
+                        .foregroundStyle(Theme.creamDim)
+                        .lineLimit(1)
                 }
             }
-            .aspectRatio(1, contentMode: .fit)
-            .overlay(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .strokeBorder(Color.white.opacity(0.10), lineWidth: 1)
-            )
-            .shadow(color: .black.opacity(0.45), radius: 10, x: 0, y: 6)
-
-            Text(record.title)
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(Theme.cream)
-                .lineLimit(2)
-                .multilineTextAlignment(.leading)
-                .fixedSize(horizontal: false, vertical: true)
-            if !record.subtitle.isEmpty {
-                Text(record.subtitle)
-                    .font(.caption)
-                    .foregroundStyle(Theme.creamDim)
-                    .lineLimit(1)
+            .contentShape(Rectangle())
+            .onTapGesture {
+                play(record)
             }
-            Text(RecordLink.label(forKind: record.kind).uppercased())
-                .font(.system(size: 9, weight: .semibold))
-                .tracking(1.2)
-                .foregroundStyle(Theme.accent.opacity(0.9))
+            .onLongPressGesture(minimumDuration: 0.55) {
+                recordMenu = record
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isButton)
+            .accessibilityLabel(accessibilityText(for: record))
+            .accessibilityHint("Tap to play. Tap and hold for options.")
+            .accessibilityAction {
+                play(record)
+            }
+            .accessibilityAction(named: "Rename") {
+                renameText = record.title
+                recordToRename = record
+            }
+            .accessibilityAction(named: "Open in Spotify") {
+                openInSpotify(record)
+            }
+            .accessibilityAction(named: "Remove from crate") {
+                recordToRemove = record
+            }
+
+            HStack(spacing: 8) {
+                Text(RecordLink.label(forKind: record.kind).uppercased())
+                    .font(.system(size: 9, weight: .semibold))
+                    .tracking(1.2)
+                    .foregroundStyle(Theme.accent.opacity(0.9))
+                if current {
+                    HStack(spacing: 4) {
+                        Circle()
+                            .fill(Theme.accent)
+                            .frame(width: 5, height: 5)
+                        Text("NOW PLAYING")
+                            .font(.system(size: 9, weight: .semibold))
+                            .tracking(1.2)
+                            .foregroundStyle(Theme.accent)
+                    }
+                }
+                Spacer(minLength: 4)
+                recordMenuButton(record)
+            }
         }
-        .contentShape(Rectangle())
-        .onTapGesture {
-            play(record)
+    }
+
+    private func recordMenuButton(_ record: PinnedRecord) -> some View {
+        Menu {
+            Button {
+                play(record)
+            } label: {
+                Label("Play on turntable", systemImage: "play.fill")
+            }
+            Button {
+                renameText = record.title
+                recordToRename = record
+            } label: {
+                Label("Rename…", systemImage: "pencil")
+            }
+            Button {
+                openInSpotify(record)
+            } label: {
+                Label("Open in Spotify", systemImage: "arrow.up.right.square")
+            }
+            Divider()
+            Button(role: .destructive) {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                    recordToRemove = record
+                }
+            } label: {
+                Label("Remove from crate", systemImage: "trash")
+            }
+        } label: {
+            Image(systemName: "ellipsis")
+                .font(.caption.weight(.bold))
+                .foregroundStyle(Theme.cream.opacity(0.75))
+                .frame(width: 34, height: 26)
+                .background(Capsule().fill(Theme.panel))
+                .overlay(Capsule().strokeBorder(Theme.panelStroke, lineWidth: 1))
+                .contentShape(Rectangle())
         }
-        .onLongPressGesture(minimumDuration: 0.55) {
-            recordToRemove = record
+        .accessibilityLabel("Options for \(record.title)")
+    }
+
+    private func isCurrent(_ record: PinnedRecord) -> Bool {
+        guard spotify.isConnected, spotify.hasTrack else { return false }
+        if record.uri == spotify.trackURI { return true }
+        return !spotify.contextURI.isEmpty && record.uri == spotify.contextURI
+    }
+
+    private func openInSpotify(_ record: PinnedRecord) {
+        guard let url = spotifyWebURL(for: record.uri) else { return }
+        UIApplication.shared.open(url, options: [:], completionHandler: nil)
+    }
+
+    private func spotifyWebURL(for uri: String) -> URL? {
+        let parts = uri.split(separator: ":").map(String.init)
+        guard parts.count >= 3, parts[0].lowercased() == "spotify" else {
+            return URL(string: "https://open.spotify.com")
         }
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(.isButton)
-        .accessibilityLabel(accessibilityText(for: record))
-        .accessibilityHint("Tap to play. Tap and hold to remove.")
-        .accessibilityAction {
-            play(record)
+        if parts[1].lowercased() == "user" {
+            if parts.count >= 5, parts[3].lowercased() == "playlist" {
+                return URL(string: "https://open.spotify.com/playlist/\(parts[4])")
+            }
+            if parts.count >= 4, parts[3].lowercased() == "collection" {
+                return URL(string: "https://open.spotify.com/collection/tracks")
+            }
+            return URL(string: "https://open.spotify.com")
         }
-        .accessibilityAction(named: "Remove from crate") {
-            recordToRemove = record
-        }
+        return URL(string: "https://open.spotify.com/\(parts[1])/\(parts[2])")
     }
 
     private func accessibilityText(for record: PinnedRecord) -> String {
         var parts = [record.title]
         if !record.subtitle.isEmpty { parts.append(record.subtitle) }
         parts.append(RecordLink.label(forKind: record.kind))
+        if isCurrent(record) { parts.append("Now playing") }
         return parts.joined(separator: ", ")
     }
 

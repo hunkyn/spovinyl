@@ -1,6 +1,8 @@
 import SwiftUI
+import UIKit
 
-/// Transport controls: scrubber with time labels, previous/next, and the play/pause knob.
+/// Transport controls: shuffle/repeat, scrubber with time labels, previous/next,
+/// play/pause knob, and the like heart.
 struct ControlBar: View {
     let isPaused: Bool
     let hasTrack: Bool
@@ -10,6 +12,10 @@ struct ControlBar: View {
     let isSaved: Bool
     let isUpdatingSaved: Bool
     let canLike: Bool
+    let isShuffling: Bool
+    let canToggleShuffle: Bool
+    let repeatState: SpotifyController.RepeatState
+    let canRepeat: Bool
     let duration: Double
     let position: Double
     let fraction: Double
@@ -20,9 +26,16 @@ struct ControlBar: View {
     let onPrevious: () -> Void
     let onNext: () -> Void
     let onToggleSaved: () -> Void
+    let onToggleShuffle: () -> Void
+    let onCycleRepeat: () -> Void
 
     var body: some View {
-        VStack(spacing: 14) {
+        VStack(spacing: 12) {
+            HStack(spacing: 10) {
+                shuffleButton
+                repeatButton
+            }
+
             VStack(spacing: 6) {
                 Slider(
                     value: Binding(
@@ -79,8 +92,87 @@ struct ControlBar: View {
         }
     }
 
+    // MARK: - Options
+
+    private var shuffleButton: some View {
+        Button(action: onToggleShuffle) {
+            HStack(spacing: 5) {
+                Image(systemName: "shuffle")
+                    .font(.system(size: 12, weight: .semibold))
+                Text("Shuffle")
+                    .font(.caption2.weight(.semibold))
+            }
+            .foregroundStyle(isShuffling ? Theme.accent : Theme.cream.opacity(canToggleShuffle && hasTrack ? 0.75 : 0.3))
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(Capsule().fill(isShuffling ? Theme.accent.opacity(0.15) : Theme.panel))
+            .overlay(
+                Capsule().strokeBorder(
+                    isShuffling ? Theme.accent.opacity(0.4) : Theme.panelStroke,
+                    lineWidth: 1
+                )
+            )
+        }
+        .buttonStyle(.plain)
+        .disabled(!hasTrack || !canToggleShuffle)
+        .accessibilityLabel("Shuffle")
+        .accessibilityValue(isShuffling ? "On" : "Off")
+    }
+
+    private var repeatButton: some View {
+        Button(action: onCycleRepeat) {
+            HStack(spacing: 5) {
+                Image(systemName: repeatState == .one ? "repeat.1" : "repeat")
+                    .font(.system(size: 12, weight: .semibold))
+                Text(repeatLabel)
+                    .font(.caption2.weight(.semibold))
+            }
+            .foregroundStyle(repeatState == .off ? Theme.cream.opacity(canRepeat && hasTrack ? 0.75 : 0.3) : Theme.accent)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(Capsule().fill(repeatState == .off ? Theme.panel : Theme.accent.opacity(0.15)))
+            .overlay(
+                Capsule().strokeBorder(
+                    repeatState == .off ? Theme.panelStroke : Theme.accent.opacity(0.4),
+                    lineWidth: 1
+                )
+            )
+        }
+        .buttonStyle(.plain)
+        .disabled(!hasTrack || !canRepeat)
+        .accessibilityLabel("Repeat")
+        .accessibilityValue(repeatAccessibilityValue)
+    }
+
+    private var repeatLabel: String {
+        switch repeatState {
+        case .off:
+            return "Repeat off"
+        case .all:
+            return "Repeat all"
+        case .one:
+            return "Repeat one"
+        }
+    }
+
+    private var repeatAccessibilityValue: String {
+        switch repeatState {
+        case .off:
+            return "Off"
+        case .all:
+            return "All"
+        case .one:
+            return "One"
+        }
+    }
+
+    // MARK: - Transport
+
     private var likeButton: some View {
-        Button(action: onToggleSaved) {
+        Button {
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            onToggleSaved()
+        } label: {
             Group {
                 if isUpdatingSaved {
                     ProgressView()

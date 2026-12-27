@@ -2,7 +2,7 @@
 
 A personal vinyl-turntable app for iPhone and iPad that controls Spotify playback. Spotify plays the music. This app is the turntable.
 
-Status: milestone 2 complete, and milestone 3 in progress (turntable screen, crate, quiet Spotify reconnect, round cover label, like button, and settings sheet, version 0.4.0). See [PLAN.md](PLAN.md).
+Status: milestone 2 complete, and the requested milestone 3 parts (turntable screen, crate, quiet Spotify reconnect, round cover label, like button, settings sheet, token refresh, shuffle/repeat, last-track restore, and crate options, version 0.4.0). See [PLAN.md](PLAN.md).
 
 ## Download the unsigned IPA
 
@@ -55,7 +55,7 @@ The Spotify SDK (v5.0.1, `SpotifyiOS.xcframework`) is committed in `Vendor/`.
 
 - `project.yml` — XcodeGen project spec (app target, Info.plist keys, URL scheme).
 - `Spovinyl/SpovinylApp.swift` — app entry, URL callback handling, scene phase handling.
-- `Spovinyl/SpotifyController.swift`, `TokenStore.swift` — App Remote wrapper: authorize, connect, quiet reconnect, player state, play/pause; Keychain token storage.
+- `Spovinyl/SpotifyController.swift`, `TokenStore.swift`, `SpotifyAuth.swift`, `LastTrackStore.swift` — App Remote wrapper: Spotify sign-in with refresh, quiet reconnect, player state, play/pause, like, shuffle/repeat; Keychain token storage; saved last track.
 - `Spovinyl/ContentView.swift` — main turntable screen.
 - `Spovinyl/TurntableDeck.swift`, `RecordView.swift`, `TonearmView.swift`, `ControlBar.swift` — the turntable drawing, gestures, and transport controls.
 - `Spovinyl/CrateView.swift`, `RecordStore.swift` — the pinned-record crate, link parsing, and local storage.

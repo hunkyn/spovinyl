@@ -26,7 +26,7 @@ targets:
       properties:
         CFBundleDisplayName: Spovinyl
         CFBundleShortVersionString: "0.4.0"
-        CFBundleVersion: "9"
+        CFBundleVersion: "10"
         CFBundleIconName: AppIcon
         LSRequiresIPhoneOS: true
         UILaunchScreen: {}

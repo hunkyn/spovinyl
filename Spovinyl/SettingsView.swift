@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// Settings sheet: Spotify connection, account info, add record, and about.
 struct SettingsView: View {
@@ -7,6 +8,7 @@ struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
 
     @State private var showAddRecord = false
+    @State private var confirmForget = false
 
     var body: some View {
         ZStack {
@@ -31,6 +33,18 @@ struct SettingsView: View {
         .preferredColorScheme(.dark)
         .sheet(isPresented: $showAddRecord) {
             AddRecordView()
+        }
+        .confirmationDialog(
+            "Forget saved token?",
+            isPresented: $confirmForget,
+            titleVisibility: .visible
+        ) {
+            Button("Forget token", role: .destructive) {
+                spotify.forgetSavedToken()
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Spovinyl will remove the saved Spotify token from this device. You must connect to Spotify again.")
         }
     }
 
@@ -98,7 +112,7 @@ struct SettingsView: View {
                         .fixedSize(horizontal: false, vertical: true)
                 } else {
                     Button {
-                        spotify.connect()
+                        spotify.connectOrReconnect()
                     } label: {
                         HStack(spacing: 8) {
                             if isBusy {
@@ -128,6 +142,45 @@ struct SettingsView: View {
                     .disabled(!spotify.canConnect)
                     .opacity(spotify.canConnect ? 1 : 0.6)
                     .accessibilityLabel(connectButtonTitle)
+                }
+
+                HStack(spacing: 10) {
+                    Button {
+                        openSpotify()
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: "arrow.up.right.square")
+                            Text("Open Spotify")
+                        }
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(Theme.accent)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 9)
+                        .frame(maxWidth: .infinity)
+                        .background(Capsule().fill(Theme.accent.opacity(0.12)))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Open Spotify")
+
+                    if spotify.hasSavedToken {
+                        Button {
+                            confirmForget = true
+                        } label: {
+                            HStack(spacing: 6) {
+                                Image(systemName: "key.slash")
+                                Text("Forget token")
+                            }
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(Theme.cream.opacity(0.85))
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 9)
+                            .frame(maxWidth: .infinity)
+                            .background(Capsule().fill(Theme.panel))
+                            .overlay(Capsule().strokeBorder(Theme.panelStroke, lineWidth: 1))
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Forget saved token")
+                    }
                 }
             }
         }
@@ -171,19 +224,22 @@ struct SettingsView: View {
         case .connected:
             return "Spovinyl follows and controls playback in Spotify."
         case .authorizing:
-            return "Switch to Spotify and allow access. You return here automatically."
+            return "Sign in to Spotify in the window that opens. You return here automatically."
         case .connecting:
             return "Spovinyl is connecting quietly. Your last song stays on the turntable."
         case .disconnected:
             if spotify.hasTrack {
-                return "Your last song stays on screen. Tap Reconnect to link Spotify again."
+                return "Your last song is still on screen. Tap Reconnect to link Spotify again."
             }
-            return "Open Spotify, then connect so the turntable can follow playback."
+            return "Connect to Spotify so the turntable can follow playback."
         case .failed(let message):
+            if spotify.needsReauthorization {
+                return "Spotify access expired. Tap Allow access again and sign in with Spotify."
+            }
             if message.localizedCaseInsensitiveContains("not installed") {
                 return "The Spotify app is not installed. Install it from the App Store, then try again."
             }
-            return "\(message) If Spotify asks you to sign in again, tap Reconnect and allow access."
+            return "\(message) Open Spotify once, then tap Reconnect. If Spotify asks you to sign in again, allow access."
         }
     }
 
@@ -194,9 +250,18 @@ struct SettingsView: View {
         case .connecting:
             return "Connecting..."
         case .failed:
-            return "Reconnect"
+            return spotify.needsReauthorization ? "Allow access again" : "Reconnect"
         default:
-            return spotify.hasTrack ? "Reconnect" : "Connect to Spotify"
+            return spotify.hasTrack || spotify.hasSavedToken ? "Reconnect" : "Connect to Spotify"
+        }
+    }
+
+    private func openSpotify() {
+        let appURL = URL(string: "spotify://")!
+        if UIApplication.shared.canOpenURL(appURL) {
+            UIApplication.shared.open(appURL, options: [:], completionHandler: nil)
+        } else if let webURL = URL(string: "https://open.spotify.com") {
+            UIApplication.shared.open(webURL, options: [:], completionHandler: nil)
         }
     }
 

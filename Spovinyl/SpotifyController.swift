@@ -36,7 +36,15 @@ final class SpotifyController: NSObject, ObservableObject {
         }
     }
 
+    enum RepeatState {
+        case off
+        case all
+        case one
+    }
+
     @Published private(set) var state: ConnectionState = .disconnected
+    @Published private(set) var hasSavedToken = false
+    @Published private(set) var needsReauthorization = false
 
     // Track info. Text comes unmodified from Spotify.
     @Published private(set) var trackURI = ""
@@ -44,6 +52,7 @@ final class SpotifyController: NSObject, ObservableObject {
     @Published private(set) var artistName = ""
     @Published private(set) var albumName = ""
     @Published private(set) var contextTitle = ""
+    @Published private(set) var contextURI = ""
     @Published private(set) var duration: Double = 0
     @Published private(set) var artwork: UIImage?
 
@@ -57,19 +66,35 @@ final class SpotifyController: NSObject, ObservableObject {
     @Published private(set) var canSeek = true
     @Published private(set) var canSkipNext = true
     @Published private(set) var canSkipPrevious = true
+    @Published private(set) var canToggleShuffle = true
+    @Published private(set) var canRepeat = true
 
-    // Liked Songs state for the current track, and account plan info.
+    // Liked Songs state, playback options, and account plan info.
     @Published private(set) var isSaved = false
     @Published private(set) var isUpdatingSaved = false
     @Published private(set) var canPlayOnDemand: Bool?
+    @Published private(set) var likeNote: String?
+    @Published private(set) var isShuffling = false
+    @Published private(set) var repeatState: RepeatState = .off
 
     @Published private(set) var errorMessage: String?
 
     private var appRemote: SPTAppRemote?
-    /// Kept in memory and saved in the Keychain by `TokenStore`.
-    private var accessToken: String?
+    /// Access token, refresh token, and expiry, saved in the Keychain by `TokenStore`.
+    private var tokens: SpotifyTokens?
     private var artworkKey = ""
+    private var savedStateFetchedURI = ""
     private var reconnectWorkItem: DispatchWorkItem?
+    private var likeNoteWorkItem: DispatchWorkItem?
+    private let loginSession = SpotifyLoginSession()
+    private var didTryRefresh = false
+    private var shouldWakeSpotify = false
+    private var didWakeSpotify = false
+
+    override init() {
+        super.init()
+        restoreLastTrack()
+    }
 
     var isConfigured: Bool { Config.isSpotifyConfigured }
     var isConnected: Bool { state == .connected }
@@ -79,49 +104,158 @@ final class SpotifyController: NSObject, ObservableObject {
 
     // MARK: - Connection
 
-    /// Creates the App Remote once and loads the saved token from the Keychain.
+    /// Creates the App Remote once and loads saved tokens from the Keychain.
     @discardableResult
     private func ensureAppRemote() -> SPTAppRemote {
         if let appRemote { return appRemote }
         let configuration = SPTConfiguration(clientID: Config.spotifyClientID, redirectURL: Config.redirectURI)
-        // A non-nil playURI lets the SDK wake the Spotify app for authorization.
+        // A non-nil playURI lets the SDK wake the Spotify app.
         // An empty string resumes the last song if Spotify is not already playing.
         configuration.playURI = ""
         let remote = SPTAppRemote(configuration: configuration, logLevel: .debug)
         remote.delegate = self
-        if accessToken == nil {
-            accessToken = TokenStore.load()
+        if tokens == nil {
+            tokens = TokenStore.load()
+            hasSavedToken = tokens != nil
         }
-        if let accessToken {
-            remote.connectionParameters.accessToken = accessToken
-        }
+        remote.connectionParameters.accessToken = tokens?.accessToken
         appRemote = remote
         return remote
     }
 
+    /// Starts the Spotify sign-in page. The app gets a token and a refresh token.
     func connect() {
         guard isConfigured else {
             errorMessage = "Add your Spotify Client ID in Spovinyl/Config.swift (or set the SPOTIFY_CLIENT_ID repository variable), then rebuild."
             return
         }
         errorMessage = nil
-        let remote = ensureAppRemote()
+        needsReauthorization = false
+        didTryRefresh = false
+        shouldWakeSpotify = false
+        didWakeSpotify = false
+        reconnectWorkItem?.cancel()
+        reconnectWorkItem = nil
         state = .authorizing
-        remote.authorizeAndPlayURI("") { [weak self] spotifyInstalled in
-            if !spotifyInstalled {
-                DispatchQueue.main.async {
-                    self?.state = .failed("The Spotify app is not installed.")
+        loginSession.start(clientID: Config.spotifyClientID, redirectURI: Config.redirectURI) { [weak self] outcome in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                switch outcome {
+                case .success(let code, let verifier):
+                    self.exchangeCode(code, verifier: verifier)
+                case .cancelled:
+                    self.state = .disconnected
+                case .failure(let message):
+                    self.state = .failed(message)
                 }
             }
         }
     }
 
-    /// Handles the redirect from the Spotify app (spovinyl://callback?...).
+    /// Reconnects with the saved token when one exists, or starts sign-in.
+    func connectOrReconnect() {
+        guard isConfigured else {
+            errorMessage = "Add your Spotify Client ID in Spovinyl/Config.swift (or set the SPOTIFY_CLIENT_ID repository variable), then rebuild."
+            return
+        }
+        if tokens == nil {
+            tokens = TokenStore.load()
+            hasSavedToken = tokens != nil
+        }
+        if tokens != nil {
+            if state == .connected { return }
+            reconnectIfPossible()
+        } else {
+            connect()
+        }
+    }
+
+    private func exchangeCode(_ code: String, verifier: String) {
+        SpotifyAuth.exchange(
+            code: code,
+            verifier: verifier,
+            clientID: Config.spotifyClientID,
+            redirectURI: Config.redirectURI
+        ) { [weak self] result in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                switch result {
+                case .success(let newTokens):
+                    self.saveTokens(newTokens)
+                    self.needsReauthorization = false
+                    self.didTryRefresh = false
+                    self.shouldWakeSpotify = true
+                    self.didWakeSpotify = false
+                    self.connectRemote()
+                case .failure(let error):
+                    self.state = .failed("Spotify sign-in failed. \(error.localizedDescription)")
+                }
+            }
+        }
+    }
+
+    private func saveTokens(_ newTokens: SpotifyTokens) {
+        tokens = newTokens
+        TokenStore.save(newTokens)
+        hasSavedToken = true
+    }
+
+    private func clearSavedTokens() {
+        tokens = nil
+        TokenStore.clear()
+        hasSavedToken = false
+        appRemote?.connectionParameters.accessToken = nil
+    }
+
+    /// Connects the App Remote with the current access token.
+    private func connectRemote() {
+        guard isConfigured, let token = tokens?.accessToken else { return }
+        let remote = ensureAppRemote()
+        if remote.isConnected {
+            if state != .connected {
+                state = .connected
+                refreshPlayerState()
+            }
+            return
+        }
+        remote.connectionParameters.accessToken = token
+        state = .connecting
+        remote.connect()
+    }
+
+    private func refreshTokensAndConnect() {
+        guard let refreshToken = tokens?.refreshToken else {
+            clearSavedTokens()
+            needsReauthorization = true
+            state = .failed("Spotify access expired.")
+            return
+        }
+        didTryRefresh = true
+        state = .connecting
+        SpotifyAuth.refresh(refreshToken: refreshToken, clientID: Config.spotifyClientID) { [weak self] result in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                switch result {
+                case .success(let newTokens):
+                    self.saveTokens(newTokens)
+                    self.needsReauthorization = false
+                    self.connectRemote()
+                case .failure:
+                    self.clearSavedTokens()
+                    self.needsReauthorization = true
+                    self.state = .failed("Spotify access expired.")
+                }
+            }
+        }
+    }
+
+    /// Legacy App Remote redirect. Kept in case Spotify returns through spovinyl://callback.
     func handleCallbackURL(_ url: URL) {
         let remote = ensureAppRemote()
         let parameters = remote.authorizationParameters(from: url)
         if let token = parameters?[SPTAppRemoteAccessTokenKey] {
-            saveToken(token)
+            let existingRefresh = tokens?.refreshToken
+            saveTokens(SpotifyTokens(accessToken: token, refreshToken: existingRefresh, expiresAt: nil))
             remote.connectionParameters.accessToken = token
             state = .connecting
             remote.connect()
@@ -134,24 +268,25 @@ final class SpotifyController: NSObject, ObservableObject {
         }
     }
 
-    private func saveToken(_ token: String) {
-        accessToken = token
-        TokenStore.save(token)
-    }
-
-    /// Connects with the saved token. Does nothing when no token is saved.
+    /// Connects with the saved token. Renews an expired token with the refresh token first.
     func reconnectIfPossible() {
         guard isConfigured else { return }
-        if accessToken == nil {
-            accessToken = TokenStore.load()
+        if tokens == nil {
+            tokens = TokenStore.load()
+            hasSavedToken = tokens != nil
         }
-        guard let accessToken else { return }
+        guard let tokens else { return }
         let remote = ensureAppRemote()
         guard !remote.isConnected,
               state != .authorizing,
               state != .connecting,
               state != .connected else { return }
-        remote.connectionParameters.accessToken = accessToken
+        didTryRefresh = false
+        if let expiresAt = tokens.expiresAt, expiresAt.timeIntervalSinceNow <= 60, tokens.refreshToken != nil {
+            refreshTokensAndConnect()
+            return
+        }
+        remote.connectionParameters.accessToken = tokens.accessToken
         state = .connecting
         remote.connect()
     }
@@ -173,6 +308,26 @@ final class SpotifyController: NSObject, ObservableObject {
         appRemote?.disconnect()
     }
 
+    /// Clears the saved tokens and the last song. The Connect button appears again.
+    func forgetSavedToken() {
+        reconnectWorkItem?.cancel()
+        reconnectWorkItem = nil
+        likeNoteWorkItem?.cancel()
+        likeNoteWorkItem = nil
+        loginSession.cancel()
+        clearSavedTokens()
+        if appRemote?.isConnected == true {
+            appRemote?.disconnect()
+        }
+        appRemote?.connectionParameters.accessToken = nil
+        state = .disconnected
+        needsReauthorization = false
+        errorMessage = nil
+        canPlayOnDemand = nil
+        savedStateFetchedURI = ""
+        clearLastTrack()
+    }
+
     /// Tries one quiet reconnect after an unexpected drop.
     private func scheduleQuietReconnect() {
         guard isConfigured else { return }
@@ -183,6 +338,34 @@ final class SpotifyController: NSObject, ObservableObject {
         }
         reconnectWorkItem = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.2, execute: work)
+    }
+
+    private func scheduleConnectRetry(after delay: TimeInterval) {
+        reconnectWorkItem?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            self?.reconnectWorkItem = nil
+            self?.connectRemote()
+        }
+        reconnectWorkItem = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+    }
+
+    private func openSpotifyApp() {
+        guard let url = URL(string: "spotify://") else { return }
+        DispatchQueue.main.async {
+            UIApplication.shared.open(url, options: [:], completionHandler: nil)
+        }
+    }
+
+    private func isTokenError(_ error: Error?) -> Bool {
+        guard let error else { return false }
+        let text = error.localizedDescription.lowercased()
+        return text.contains("token")
+            || text.contains("expired")
+            || text.contains("authoriz")
+            || text.contains("session")
+            || text.contains("login")
+            || text.contains("401")
     }
 
     // MARK: - Commands
@@ -247,26 +430,48 @@ final class SpotifyController: NSObject, ObservableObject {
         })
     }
 
-    /// Plays a Spotify URI (track, album, playlist, artist, show) in the Spotify app.
-    func play(uri: String, completion: @escaping (Bool) -> Void) {
-        guard state == .connected, let playerAPI = appRemote?.playerAPI else {
-            completion(false)
-            return
-        }
-        playerAPI.play(uri, callback: { [weak self] _, error in
+    func toggleShuffle() {
+        guard state == .connected, hasTrack, canToggleShuffle, let playerAPI = appRemote?.playerAPI else { return }
+        let newValue = !isShuffling
+        playerAPI.setShuffle(newValue) { [weak self] _, error in
             DispatchQueue.main.async {
+                guard let self else { return }
                 if let error {
-                    self?.errorMessage = error.localizedDescription
-                    completion(false)
-                } else {
-                    self?.errorMessage = nil
-                    self?.position = 0
-                    self?.positionDate = Date()
-                    self?.isPaused = false
-                    completion(true)
+                    self.errorMessage = error.localizedDescription
+                    return
                 }
+                self.isShuffling = newValue
+                self.errorMessage = nil
             }
-        })
+        }
+    }
+
+    func cycleRepeat() {
+        guard state == .connected, hasTrack, canRepeat, let playerAPI = appRemote?.playerAPI else { return }
+        let nextState: RepeatState
+        let sdkMode: SPTAppRemotePlaybackOptionsRepeatMode
+        switch repeatState {
+        case .off:
+            nextState = .all
+            sdkMode = .context
+        case .all:
+            nextState = .one
+            sdkMode = .track
+        case .one:
+            nextState = .off
+            sdkMode = .off
+        }
+        playerAPI.setRepeatMode(sdkMode) { [weak self] _, error in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                if let error {
+                    self.errorMessage = error.localizedDescription
+                    return
+                }
+                self.repeatState = nextState
+                self.errorMessage = nil
+            }
+        }
     }
 
     /// Adds or removes the current track from the user's Liked Songs in Spotify.
@@ -288,6 +493,7 @@ final class SpotifyController: NSObject, ObservableObject {
                 }
                 if self.trackURI == uri {
                     self.isSaved = shouldSave
+                    self.showLikeNote(shouldSave ? "Saved to Liked Songs" : "Removed from Liked Songs")
                 }
                 self.errorMessage = nil
             }
@@ -297,6 +503,51 @@ final class SpotifyController: NSObject, ObservableObject {
         } else {
             userAPI.removeItemFromLibrary(withURI: uri, callback: callback)
         }
+    }
+
+    private func showLikeNote(_ text: String) {
+        likeNoteWorkItem?.cancel()
+        likeNote = text
+        let work = DispatchWorkItem { [weak self] in
+            self?.likeNote = nil
+            self?.likeNoteWorkItem = nil
+        }
+        likeNoteWorkItem = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.0, execute: work)
+    }
+
+    /// Checks the saved state for the track with Spotify when a song starts.
+    private func fetchSavedState(uri: String) {
+        guard state == .connected, let userAPI = appRemote?.userAPI else { return }
+        userAPI.fetchLibraryState(forURI: uri) { [weak self] result, _ in
+            guard let libraryState = result as? SPTAppRemoteLibraryState else { return }
+            DispatchQueue.main.async {
+                guard let self, self.trackURI == uri, !self.isUpdatingSaved else { return }
+                self.isSaved = libraryState.isAdded
+            }
+        }
+    }
+
+    /// Plays a Spotify URI (track, album, playlist, artist, show) in the Spotify app.
+    func play(uri: String, completion: @escaping (Bool) -> Void) {
+        guard state == .connected, let playerAPI = appRemote?.playerAPI else {
+            completion(false)
+            return
+        }
+        playerAPI.play(uri, callback: { [weak self] _, error in
+            DispatchQueue.main.async {
+                if let error {
+                    self?.errorMessage = error.localizedDescription
+                    completion(false)
+                } else {
+                    self?.errorMessage = nil
+                    self?.position = 0
+                    self?.positionDate = Date()
+                    self?.isPaused = false
+                    completion(true)
+                }
+            }
+        })
     }
 
     /// Reads the title, subtitle, and cover image for a Spotify URI from the Spotify app.
@@ -368,12 +619,16 @@ final class SpotifyController: NSObject, ObservableObject {
         let trackChanged = track.uri != trackURI
         if trackChanged {
             isUpdatingSaved = false
+            likeNoteWorkItem?.cancel()
+            likeNoteWorkItem = nil
+            likeNote = nil
         }
         trackURI = track.uri
         trackName = track.name
         artistName = track.artist.name
         albumName = track.album.name
         contextTitle = playerState.contextTitle
+        contextURI = playerState.contextURI.absoluteString
         duration = Double(track.duration) / 1000.0
         isPaused = playerState.isPaused
         position = Double(playerState.playbackPosition) / 1000.0
@@ -382,11 +637,30 @@ final class SpotifyController: NSObject, ObservableObject {
         canSeek = restrictions.canSeek
         canSkipNext = restrictions.canSkipNext
         canSkipPrevious = restrictions.canSkipPrevious
+        canToggleShuffle = restrictions.canToggleShuffle
+        canRepeat = restrictions.canRepeatContext || restrictions.canRepeatTrack
+        let options = playerState.playbackOptions
+        isShuffling = options.isShuffling
+        switch options.repeatMode {
+        case .track:
+            repeatState = .one
+        case .context:
+            repeatState = .all
+        default:
+            repeatState = .off
+        }
         if trackChanged || !isUpdatingSaved {
             isSaved = track.isSaved
         }
         errorMessage = nil
         loadArtwork(for: track)
+        if savedStateFetchedURI != track.uri {
+            savedStateFetchedURI = track.uri
+            fetchSavedState(uri: track.uri)
+        }
+        if trackChanged {
+            persistLastTrack()
+        }
     }
 
     private func loadArtwork(for track: SPTAppRemoteTrack) {
@@ -396,9 +670,72 @@ final class SpotifyController: NSObject, ObservableObject {
         appRemote?.imageAPI?.fetchImage(forItem: track, with: CGSize(width: 600, height: 600)) { [weak self] result, _ in
             guard let image = result as? UIImage else { return }
             DispatchQueue.main.async {
-                self?.artwork = image
+                guard let self else { return }
+                self.artwork = image
+                self.persistLastTrack()
             }
         }
+    }
+
+    private func persistLastTrack() {
+        guard !trackURI.isEmpty, !trackName.isEmpty else { return }
+        LastTrackStore.save(
+            SavedTrack(
+                uri: trackURI,
+                name: trackName,
+                artist: artistName,
+                album: albumName,
+                contextTitle: contextTitle,
+                contextURI: contextURI,
+                duration: duration,
+                artworkData: artwork?.pngData()
+            )
+        )
+    }
+
+    private func restoreLastTrack() {
+        guard let saved = LastTrackStore.load() else { return }
+        trackURI = saved.uri
+        trackName = saved.name
+        artistName = saved.artist
+        albumName = saved.album
+        contextTitle = saved.contextTitle
+        contextURI = saved.contextURI
+        duration = saved.duration
+        if let data = saved.artworkData, let image = UIImage(data: data) {
+            artwork = image
+            artworkKey = saved.uri
+        }
+        isPaused = true
+        position = 0
+        positionDate = Date()
+    }
+
+    private func clearLastTrack() {
+        trackURI = ""
+        trackName = ""
+        artistName = ""
+        albumName = ""
+        contextTitle = ""
+        contextURI = ""
+        duration = 0
+        artwork = nil
+        artworkKey = ""
+        position = 0
+        positionDate = Date()
+        isPaused = true
+        isSaved = false
+        isUpdatingSaved = false
+        isShuffling = false
+        repeatState = .off
+        canSeek = true
+        canSkipNext = true
+        canSkipPrevious = true
+        canToggleShuffle = true
+        canRepeat = true
+        savedStateFetchedURI = ""
+        likeNote = nil
+        LastTrackStore.clear()
     }
 
     private func report(_ error: Error?) {
@@ -414,9 +751,18 @@ final class SpotifyController: NSObject, ObservableObject {
 
 extension SpotifyController: SPTAppRemoteDelegate {
     func appRemoteDidEstablishConnection(_ appRemote: SPTAppRemote) {
+        guard tokens != nil else {
+            appRemote.disconnect()
+            state = .disconnected
+            return
+        }
         reconnectWorkItem?.cancel()
         reconnectWorkItem = nil
+        shouldWakeSpotify = false
+        didWakeSpotify = false
+        didTryRefresh = false
         state = .connected
+        needsReauthorization = false
         errorMessage = nil
         appRemote.playerAPI?.delegate = self
         appRemote.playerAPI?.subscribe(toPlayerState: { [weak self] _, error in
@@ -440,7 +786,26 @@ extension SpotifyController: SPTAppRemoteDelegate {
     }
 
     func appRemote(_ appRemote: SPTAppRemote, didFailConnectionAttemptWithError error: Error?) {
-        state = .failed(error?.localizedDescription ?? "Connection attempt failed.")
+        if isTokenError(error) {
+            if !didTryRefresh, tokens?.refreshToken != nil {
+                refreshTokensAndConnect()
+            } else {
+                clearSavedTokens()
+                needsReauthorization = true
+                state = .failed("Spotify access expired.")
+            }
+            return
+        }
+        if shouldWakeSpotify && !didWakeSpotify {
+            // Spotify must be running for App Remote. Open it once after web sign-in.
+            didWakeSpotify = true
+            state = .disconnected
+            openSpotifyApp()
+            scheduleConnectRetry(after: 1.8)
+            return
+        }
+        shouldWakeSpotify = false
+        state = .failed(error?.localizedDescription ?? "Could not reach Spotify. Open Spotify once, then tap Reconnect.")
     }
 
     func appRemote(_ appRemote: SPTAppRemote, didDisconnectWithError error: Error?) {
@@ -450,6 +815,7 @@ extension SpotifyController: SPTAppRemoteDelegate {
         isPaused = true
         isUpdatingSaved = false
         canPlayOnDemand = nil
+        savedStateFetchedURI = ""
         state = .disconnected
         if let error {
             errorMessage = error.localizedDescription
