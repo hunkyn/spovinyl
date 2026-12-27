@@ -1,6 +1,6 @@
 # Spovinyl — Plan
 
-Status: M0, M1, and M2 built; the newest IPA is on the `latest-ipa` release. Release `v0.3.0` adds the crate: pinned Spotify records saved on the device, added by pasting a link, played on tap, and removed by tap-and-hold.
+Status: M0, M1, and M2 built; the newest IPA is on the `latest-ipa` release. Release `v0.3.0` adds the crate: pinned Spotify records saved on the device, added by pasting a link, played on tap, and removed by tap-and-hold. Release `v0.3.1` reconnects to Spotify quietly, saves the access token in the Keychain, changes the room background to blue-green, and makes the record sheen brighter.
 
 ## 1. What we build
 
@@ -32,13 +32,13 @@ A personal iOS/iPadOS app that looks and feels like a vinyl turntable, but plays
 
 ### Look
 
-A warm listening room: the record and tonearm float on the dark room background, with cream text and one accent color from the album art. No cabinet, no neon, no glass.
+A blue-green listening room: the record and tonearm float on a mid-tone blue-green room background so the black vinyl stands out, with cream text and one warm accent color. No cabinet, no neon, no glass.
 
 ### Screens
 
 1. **Turntable** (main, always shows what Spotify plays — also when playback was started on the phone or another device)
    - **Record:** black disc with groove rings and a light sheen. It fills the screen (about 96% of the width when height permits) and has no cabinet around it. The spin follows the playback position and stops on pause. The visual speed is 1/8 of the real 33⅓ RPM (25 degrees per second, 14.4 seconds per turn) so it looks calm. The center label holds the album art, shown unchanged and still (no spin, crop, blur, or overlay, per Spotify rules).
-   - **Tonearm:** a pivot base, arm, and small rest post sit on the dark background. The arm rests to the right of the record when paused/disconnected; it swings over the record when playing, with the stylus on the grooves. Drag the record or the scrubber below to seek. The scrubber below the deck is the only progress display.
+   - **Tonearm:** a pivot base, arm, and small rest post sit on the room background. The arm rests to the right of the record when paused/disconnected; it swings over the record when playing, with the stylus on the grooves. Drag the record or the scrubber below to seek. The scrubber below the deck is the only progress display.
    - **Controls:** large play/pause (a round knob), previous/next, shuffle/repeat state, like (+/−). Disabled when Spotify reports a restriction (Free accounts).
    - **Footer:** "OPEN SPOTIFY" link with the Spotify icon, so the user can jump to the Spotify app. "Connected as …" shown in settings.
 2. **Crate:** a shelf of pinned records (tracks, albums, playlists, artists, podcasts). Add by pasting a full Spotify link or URI. The app reads the title, subtitle, and cover from Spotify; if that read fails, the user can give a name and the record still plays. Tap a sleeve to play it on the turntable. Tap-and-hold to remove it (the pin is removed, not the Spotify library item). Empty state explains how to add one. Opened from the `CRATE` button in the turntable header.
@@ -76,13 +76,13 @@ A warm listening room: the record and tonearm float on the dark room background,
 
 - **Stack:** Swift, SwiftUI, iOS/iPadOS 17 or 18+ (decide from the iPad's version). One Xcode project, one app target. Spotify SDK as a binary dependency (SPM or `SpotifyiOS.xcframework` in the repo). No third-party libraries unless needed.
 - **Structure:**
-  - `SpotifyController` (`@MainActor`, `ObservableObject`): wraps `SPTAppRemote`; handles `authorizeAndPlayURI`, token callback, connect/disconnect, player-state subscription, image loading; keeps the token in the Keychain for reconnects.
+  - `SpotifyController` (`@MainActor`, `ObservableObject`): wraps `SPTAppRemote`; handles `authorizeAndPlayURI`, token callback, connect/disconnect, player-state subscription, image loading. `TokenStore` saves the access token in the Keychain for quiet reconnects.
   - `PlaybackModel`: UI state built from `SPTAppRemotePlayerState` — title, artist, album, duration, isPaused, restrictions, shuffle/repeat, artwork `UIImage`.
   - `VinylClock`: adds elapsed time to the last known position while playing (Spotify only sends state changes, not ticks). Drives record spin and progress.
   - `RecordStore`: pinned records saved in `UserDefaults` (URI, title, image).
   - Views: `TurntableView`, `RecordView`, `TonearmView`, `ControlBar`, `CrateView`, `ConnectSheet`.
 - **Data flow:** UI action → `SpotifyController` → Spotify app. Spotify app → SDK callbacks → `PlaybackModel` → views.
-- **Lifecycle:** on foreground, reconnect and fetch state; if the token expired, run the authorize flow again (or refresh silently when using the Web API fallback token).
+- **Lifecycle:** on launch and on foreground, reconnect with the saved Keychain token and fetch state without the Spotify login screen. Keep the last song on screen with a small offline/reconnecting status. If the token expired, run the authorize flow again when the user taps Reconnect (or refresh silently when using the Web API fallback token).
 - **Info.plist:** URL scheme for the redirect URI; `LSApplicationQueriesSchemes` = `spotify`; `NSAppTransportSecurity` default. No special entitlements.
 - **Spotify dashboard:** one app named "Spovinyl" with redirect URI `spovinyl://callback` and the app's bundle ID (e.g. `com.<name>.spovinyl`). Client ID kept in a config file (not a secret, but not published).
 
@@ -148,3 +148,11 @@ Built (version 0.3.0, build 6):
 2. `SpotifyController`: `play(uri:completion:)` asks the Spotify app to play a pinned record and updates the turntable state; `fetchRecordDetails(uri:completion:)` reads `SPTAppRemoteContentItem` title, subtitle, and cover image from the Spotify app.
 3. `CrateView.swift`: crate sheet opened from the `CRATE` header button; pinned record grid with covers shown unchanged, add sheet with Paste button and optional name, tap to play and return to the turntable, tap-and-hold to remove with a confirmation, empty state, error banner, and VoiceOver labels/actions.
 4. Not yet checked on a device: the crate flow (add, cover, play, remove) needs the real iPad and Spotify connection.
+
+## 11. Version 0.3.1 status
+
+Built (version 0.3.1, build 7):
+1. `TokenStore.swift`: saves the Spotify access token in the Keychain (`AfterFirstUnlockThisDeviceOnly`), so the app can reconnect after a relaunch without the Spotify login screen.
+2. Quiet reconnect: the app reconnects with the saved token on launch, on foreground, and once after an unexpected drop. The last track, details, and album art stay on screen. A small status pill shows Reconnecting or Offline, and a short offline note with a Reconnect button replaces the controls only while Spotify is not connected. The big connect panel appears only when there is no last song.
+3. Background: the room background is now blue-green, so the black vinyl stands out. The groove and sheen highlights are brighter, so the slow spin is easier to see.
+4. Not yet checked on a device: Keychain reconnect after relaunch, quiet reconnect while backgrounded, and how the new background looks on the iPad.

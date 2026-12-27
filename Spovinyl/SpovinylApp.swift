@@ -24,6 +24,10 @@ struct SpovinylApp: App {
                         break
                     }
                 }
+                .task {
+                    // Reconnect with the saved Keychain token on launch.
+                    spotify.handleForeground()
+                }
         }
     }
 }

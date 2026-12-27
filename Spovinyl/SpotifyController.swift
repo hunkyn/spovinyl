@@ -61,8 +61,10 @@ final class SpotifyController: NSObject, ObservableObject {
     @Published private(set) var errorMessage: String?
 
     private var appRemote: SPTAppRemote?
+    /// Kept in memory and saved in the Keychain by `TokenStore`.
     private var accessToken: String?
     private var artworkKey = ""
+    private var reconnectWorkItem: DispatchWorkItem?
 
     var isConfigured: Bool { Config.isSpotifyConfigured }
     var isConnected: Bool { state == .connected }
@@ -71,19 +73,33 @@ final class SpotifyController: NSObject, ObservableObject {
 
     // MARK: - Connection
 
-    func connect() {
-        guard isConfigured else {
-            errorMessage = "Add your Spotify Client ID in Spovinyl/Config.swift (or set the SPOTIFY_CLIENT_ID repository variable), then rebuild."
-            return
-        }
-        errorMessage = nil
+    /// Creates the App Remote once and loads the saved token from the Keychain.
+    @discardableResult
+    private func ensureAppRemote() -> SPTAppRemote {
+        if let appRemote { return appRemote }
         let configuration = SPTConfiguration(clientID: Config.spotifyClientID, redirectURL: Config.redirectURI)
         // A non-nil playURI lets the SDK wake the Spotify app for authorization.
         // An empty string resumes the last song if Spotify is not already playing.
         configuration.playURI = ""
         let remote = SPTAppRemote(configuration: configuration, logLevel: .debug)
         remote.delegate = self
+        if accessToken == nil {
+            accessToken = TokenStore.load()
+        }
+        if let accessToken {
+            remote.connectionParameters.accessToken = accessToken
+        }
         appRemote = remote
+        return remote
+    }
+
+    func connect() {
+        guard isConfigured else {
+            errorMessage = "Add your Spotify Client ID in Spovinyl/Config.swift (or set the SPOTIFY_CLIENT_ID repository variable), then rebuild."
+            return
+        }
+        errorMessage = nil
+        let remote = ensureAppRemote()
         state = .authorizing
         remote.authorizeAndPlayURI("") { [weak self] spotifyInstalled in
             if !spotifyInstalled {
@@ -96,13 +112,13 @@ final class SpotifyController: NSObject, ObservableObject {
 
     /// Handles the redirect from the Spotify app (spovinyl://callback?...).
     func handleCallbackURL(_ url: URL) {
-        guard let appRemote else { return }
-        let parameters = appRemote.authorizationParameters(from: url)
+        let remote = ensureAppRemote()
+        let parameters = remote.authorizationParameters(from: url)
         if let token = parameters?[SPTAppRemoteAccessTokenKey] {
-            accessToken = token
-            appRemote.connectionParameters.accessToken = token
+            saveToken(token)
+            remote.connectionParameters.accessToken = token
             state = .connecting
-            appRemote.connect()
+            remote.connect()
         } else if let description = parameters?[SPTAppRemoteErrorDescriptionKey] {
             state = .failed(description)
         } else if let description = parameters?[SPTAppRemoteErrorKey] {
@@ -112,19 +128,32 @@ final class SpotifyController: NSObject, ObservableObject {
         }
     }
 
+    private func saveToken(_ token: String) {
+        accessToken = token
+        TokenStore.save(token)
+    }
+
+    /// Connects with the saved token. Does nothing when no token is saved.
     func reconnectIfPossible() {
-        guard let appRemote, let accessToken,
-              !appRemote.isConnected,
+        guard isConfigured else { return }
+        if accessToken == nil {
+            accessToken = TokenStore.load()
+        }
+        guard let accessToken else { return }
+        let remote = ensureAppRemote()
+        guard !remote.isConnected,
               state != .authorizing,
               state != .connecting,
               state != .connected else { return }
-        appRemote.connectionParameters.accessToken = accessToken
+        remote.connectionParameters.accessToken = accessToken
         state = .connecting
-        appRemote.connect()
+        remote.connect()
     }
 
-    /// Called when the app returns to the foreground.
+    /// Called when the app launches or returns to the foreground.
     func handleForeground() {
+        reconnectWorkItem?.cancel()
+        reconnectWorkItem = nil
         reconnectIfPossible()
         if state == .connected {
             refreshPlayerState()
@@ -132,8 +161,22 @@ final class SpotifyController: NSObject, ObservableObject {
     }
 
     func disconnect() {
+        reconnectWorkItem?.cancel()
+        reconnectWorkItem = nil
         guard state == .connected else { return }
         appRemote?.disconnect()
+    }
+
+    /// Tries one quiet reconnect after an unexpected drop.
+    private func scheduleQuietReconnect() {
+        guard isConfigured else { return }
+        reconnectWorkItem?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            self?.reconnectWorkItem = nil
+            self?.reconnectIfPossible()
+        }
+        reconnectWorkItem = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2, execute: work)
     }
 
     // MARK: - Commands
@@ -328,6 +371,8 @@ final class SpotifyController: NSObject, ObservableObject {
 
 extension SpotifyController: SPTAppRemoteDelegate {
     func appRemoteDidEstablishConnection(_ appRemote: SPTAppRemote) {
+        reconnectWorkItem?.cancel()
+        reconnectWorkItem = nil
         state = .connected
         errorMessage = nil
         appRemote.playerAPI?.delegate = self
@@ -346,14 +391,16 @@ extension SpotifyController: SPTAppRemoteDelegate {
     }
 
     func appRemote(_ appRemote: SPTAppRemote, didDisconnectWithError error: Error?) {
-        if let error {
-            errorMessage = error.localizedDescription
-        }
         let now = Date()
         position = livePosition(at: now)
         positionDate = now
         isPaused = true
         state = .disconnected
+        if let error {
+            errorMessage = error.localizedDescription
+            // Keep the last song on screen and try to reconnect without a prompt.
+            scheduleQuietReconnect()
+        }
     }
 }
 

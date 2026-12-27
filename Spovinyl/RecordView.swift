@@ -27,7 +27,7 @@ struct RecordView: View {
                     )
                 )
                 .overlay(
-                    Circle().strokeBorder(Color.white.opacity(0.10), lineWidth: 1)
+                    Circle().strokeBorder(Color.white.opacity(0.14), lineWidth: 1)
                 )
                 .shadow(color: .black.opacity(0.55), radius: diameter * 0.045, x: 0, y: diameter * 0.03)
 
@@ -52,7 +52,7 @@ struct RecordView: View {
             ForEach(0..<9, id: \.self) { index in
                 let inset = diameter * (0.045 + Double(index) * 0.027)
                 Circle()
-                    .stroke(Color.white.opacity(index % 3 == 1 ? 0.075 : 0.04), lineWidth: 1)
+                    .stroke(Color.white.opacity(index % 3 == 1 ? 0.10 : 0.055), lineWidth: 1)
                     .padding(inset)
             }
             Circle()
@@ -66,9 +66,9 @@ struct RecordView: View {
             .fill(
                 AngularGradient(
                     gradient: Gradient(colors: [
-                        .clear, Color.white.opacity(0.10), .clear, .clear,
-                        Color.white.opacity(0.055), .clear, .clear,
-                        Color.white.opacity(0.075), .clear
+                        .clear, Color.white.opacity(0.20), .clear, .clear,
+                        Color.white.opacity(0.11), .clear, .clear,
+                        Color.white.opacity(0.16), .clear
                     ]),
                     center: .center
                 )

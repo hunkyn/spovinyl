@@ -1,11 +1,12 @@
 import Foundation
 import SwiftUI
 
-/// Colors and shared helpers for the warm listening-room look.
+/// Colors and shared helpers for the blue-green listening-room look.
+/// The mid-tone background makes the black vinyl and its turning sheen stand out.
 enum Theme {
-    static let backgroundTop = Color(red: 0.115, green: 0.095, blue: 0.085)
-    static let backgroundBottom = Color(red: 0.055, green: 0.045, blue: 0.04)
-    static let glow = Color(red: 0.62, green: 0.36, blue: 0.18)
+    static let backgroundTop = Color(red: 0.16, green: 0.31, blue: 0.38)
+    static let backgroundBottom = Color(red: 0.055, green: 0.13, blue: 0.18)
+    static let glow = Color(red: 0.93, green: 0.61, blue: 0.33)
     static let cream = Color(red: 0.965, green: 0.92, blue: 0.84)
     static let creamDim = Color(red: 0.965, green: 0.92, blue: 0.84).opacity(0.62)
     static let accent = Color(red: 0.93, green: 0.55, blue: 0.24)
@@ -22,7 +23,7 @@ enum Theme {
     }
 }
 
-/// Dark room background with a soft warm light from the top left.
+/// Blue-green room background with a soft warm light from the top left.
 struct RoomBackground: View {
     var body: some View {
         ZStack {
@@ -32,13 +33,13 @@ struct RoomBackground: View {
                 endPoint: .bottom
             )
             RadialGradient(
-                colors: [Theme.glow.opacity(0.28), .clear],
+                colors: [Theme.glow.opacity(0.24), .clear],
                 center: UnitPoint(x: 0.25, y: 0.08),
                 startRadius: 20,
                 endRadius: 620
             )
             RadialGradient(
-                colors: [Color.black.opacity(0.45), .clear],
+                colors: [Color.black.opacity(0.38), .clear],
                 center: .bottom,
                 startRadius: 40,
                 endRadius: 520

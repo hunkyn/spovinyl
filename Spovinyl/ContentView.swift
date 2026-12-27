@@ -77,11 +77,7 @@ struct ContentView: View {
             trackText(centered: false)
             footer(centered: false)
             errorBanner
-            if spotify.isConnected {
-                controls(shown: shown, fraction: fraction)
-            } else {
-                connectPanel
-            }
+            playbackSection(shown: shown, fraction: fraction)
         }
         .padding(.vertical, 6)
     }
@@ -99,11 +95,7 @@ struct ContentView: View {
                 trackText(centered: true)
                 footer(centered: true)
                 errorBanner
-                if spotify.isConnected {
-                    controls(shown: shown, fraction: fraction)
-                } else {
-                    connectPanel
-                }
+                playbackSection(shown: shown, fraction: fraction)
             }
             .padding(.horizontal, 24)
             .padding(.bottom, 8)
@@ -132,6 +124,64 @@ struct ContentView: View {
             }
         )
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    /// Shows the controls when connected. If a song was on screen, a quiet
+    /// reconnect note takes the place of the controls while Spotify reconnects.
+    @ViewBuilder
+    private func playbackSection(shown: Double, fraction: Double) -> some View {
+        if spotify.isConnected {
+            controls(shown: shown, fraction: fraction)
+        } else if spotify.hasTrack {
+            quietReconnect
+        } else {
+            connectPanel
+        }
+    }
+
+    private var quietReconnect: some View {
+        Group {
+            if isBusy {
+                HStack(spacing: 8) {
+                    ProgressView()
+                        .controlSize(.small)
+                        .tint(Theme.cream)
+                    Text(spotify.state == .authorizing ? "Waiting for Spotify..." : "Reconnecting to Spotify...")
+                        .font(.footnote.weight(.medium))
+                        .foregroundStyle(Theme.creamDim)
+                }
+            } else {
+                HStack(spacing: 10) {
+                    Text("Spotify is offline")
+                        .font(.footnote)
+                        .foregroundStyle(Theme.creamDim)
+                    Button {
+                        spotify.connect()
+                    } label: {
+                        Text("Reconnect")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(Theme.ink)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 7)
+                            .background(
+                                Capsule().fill(
+                                    LinearGradient(
+                                        colors: [Theme.accent, Theme.accentDeep],
+                                        startPoint: .topLeading,
+                                        endPoint: .bottomTrailing
+                                    )
+                                )
+                            )
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(!spotify.canConnect)
+                    .opacity(spotify.canConnect ? 1 : 0.6)
+                    .accessibilityLabel("Reconnect to Spotify")
+                }
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 4)
     }
 
     private func controls(shown: Double, fraction: Double) -> some View {
@@ -211,7 +261,7 @@ struct ContentView: View {
         .background(Capsule().fill(Theme.panel))
         .overlay(Capsule().strokeBorder(Theme.panelStroke, lineWidth: 1))
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("Spotify status: \(spotify.state.label)")
+        .accessibilityLabel("Spotify status: \(statusText)")
     }
 
     private func trackText(centered: Bool) -> some View {
@@ -316,8 +366,13 @@ struct ContentView: View {
                 .font(.footnote)
                 .foregroundStyle(Theme.error)
                 .fixedSize(horizontal: false, vertical: true)
-        } else if isBusy {
+        } else if spotify.state == .authorizing {
             Text("Switch to the Spotify app and allow access. You return to Spovinyl automatically.")
+                .font(.footnote)
+                .foregroundStyle(Theme.creamDim)
+                .fixedSize(horizontal: false, vertical: true)
+        } else if spotify.state == .connecting {
+            Text("Connecting to Spotify...")
                 .font(.footnote)
                 .foregroundStyle(Theme.creamDim)
                 .fixedSize(horizontal: false, vertical: true)
@@ -399,15 +454,15 @@ struct ContentView: View {
     private var statusText: String {
         switch spotify.state {
         case .disconnected:
-            return "Not connected"
+            return spotify.hasTrack ? "Offline" : "Not connected"
         case .authorizing:
             return "Check Spotify"
         case .connecting:
-            return "Connecting"
+            return spotify.hasTrack ? "Reconnecting" : "Connecting"
         case .connected:
             return "Connected"
         case .failed:
-            return "Connection failed"
+            return spotify.hasTrack ? "Offline" : "Connection failed"
         }
     }
 
