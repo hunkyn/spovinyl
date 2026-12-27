@@ -64,7 +64,7 @@ struct TonearmView: View {
     }
 }
 
-/// Pivot base that sits on the plinth under the arm.
+/// Pivot base that sits under the arm on the room background.
 struct TonearmBase: View {
     let diameter: CGFloat
 

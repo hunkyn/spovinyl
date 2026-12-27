@@ -1,6 +1,6 @@
 # Spovinyl — Plan
 
-Status: M0 and M1 built; the newest IPA is on the `latest-ipa` release. Release `v0.2.2` slows the visual spin, puts the album art on the record label, removes the sleeve card, and pins the transport controls at the bottom.
+Status: M0 and M1 built; the newest IPA is on the `latest-ipa` release. Release `v0.2.3` removes the walnut plinth so the record fills the screen, with only the vinyl and tonearm on the dark room background.
 
 ## 1. What we build
 
@@ -32,13 +32,13 @@ A personal iOS/iPadOS app that looks and feels like a vinyl turntable, but plays
 
 ### Look
 
-A warm listening room: dark walnut plinth, charcoal background, cream text, one accent color from the album art. No neon, no glass.
+A warm listening room: the record and tonearm float on the dark room background, with cream text and one accent color from the album art. No cabinet, no neon, no glass.
 
 ### Screens
 
 1. **Turntable** (main, always shows what Spotify plays — also when playback was started on the phone or another device)
-   - **Record:** black disc with groove rings and a light sheen. The spin follows the playback position and stops on pause. The visual speed is 1/8 of the real 33⅓ RPM (25 degrees per second, 14.4 seconds per turn) so it looks calm. The center label holds the album art, shown unchanged and still (no spin, crop, blur, or overlay, per Spotify rules).
-   - **Tonearm:** rests off the record when paused/disconnected; swings over the record when playing, with the stylus on the grooves. Drag the record or the scrubber below to seek. The scrubber below the deck is the only progress display.
+   - **Record:** black disc with groove rings and a light sheen. It fills the screen (about 96% of the width when height permits) and has no cabinet around it. The spin follows the playback position and stops on pause. The visual speed is 1/8 of the real 33⅓ RPM (25 degrees per second, 14.4 seconds per turn) so it looks calm. The center label holds the album art, shown unchanged and still (no spin, crop, blur, or overlay, per Spotify rules).
+   - **Tonearm:** a pivot base, arm, and small rest post sit on the dark background. The arm rests to the right of the record when paused/disconnected; it swings over the record when playing, with the stylus on the grooves. Drag the record or the scrubber below to seek. The scrubber below the deck is the only progress display.
    - **Controls:** large play/pause (a round knob), previous/next, shuffle/repeat state, like (+/−). Disabled when Spotify reports a restriction (Free accounts).
    - **Footer:** "OPEN SPOTIFY" link with the Spotify icon, so the user can jump to the Spotify app. "Connected as …" shown in settings.
 2. **Crate:** a shelf of pinned records (albums, playlists, liked songs). Add by pasting a Spotify link. Tap a sleeve to play it on the turntable. Tap-and-hold to remove. Empty state explains how to add one.
@@ -46,10 +46,10 @@ A warm listening room: dark walnut plinth, charcoal background, cream text, one 
 
 ### Layout
 
-- The vinyl is the focus of the screen.
-- iPad landscape: turntable left (largest part), song details and controls in a column on the right.
-- iPad portrait: turntable top, song details as plain text below (no card), transport controls at the bottom.
-- iPhone: turntable top, song details as plain text below (no card), transport controls at the bottom; crate in a second tab.
+- The vinyl is the focus of the screen and fills it; there is no box around it.
+- iPad landscape: vinyl and tonearm left (largest part), song details and controls in a column on the right.
+- iPad portrait: vinyl and tonearm top, song details as plain text below (no card), transport controls at the bottom.
+- iPhone: vinyl and tonearm fill the screen width, song details as plain text below (no card), transport controls at the bottom; crate in a second tab.
 - Universal app (iPhone + iPad), adaptive with size classes.
 
 ### Motion and sound
@@ -133,9 +133,10 @@ User side (needed for the Spotify login test):
 
 ## 9. Milestone 1 status
 
-Built (version 0.2.2, build 4):
+Built (version 0.2.3, build 5):
 1. `SpotifyController`: now-playing state (track, artist, album, art, duration, position, pause state, playback restrictions), seek, previous/next, play/pause, reconnect and state refresh on foreground.
 2. Turntable screen (`ContentView`, `TurntableDeck`, `RecordView`, `TonearmView`, `ControlBar`, `Theme`): walnut plinth, record whose angle comes from the playback position, tonearm, scrubber with time labels, drag on the record or the scrubber to seek, play/pause knob, previous/next, connect panel, error banner, "OPEN SPOTIFY" link, Reduce Motion support (no spin, static Playing marker), app icon (`Spovinyl/Assets.xcassets`, drawn by `tools/make_icon.py`).
 3. Version 0.2.1 fixes: the tonearm angles come from the pivot and record center, so the stylus lands on the grooves while playing; the arm rests on a small post on the plinth when not playing, fully visible; the progress ring on the record is removed (one progress control below); the spin updates at 60 Hz.
 4. Version 0.2.2 changes: the visual spin is 1/8 of the real LP speed (25 degrees per second, 14.4 seconds per turn) and still comes from the playback position, so it stays in sync with Spotify; the album art replaces the cream label text at the center of the record and stays still (Spotify rule); the sleeve card is removed and `SleeveView.swift` is deleted; song details are plain text under the deck (centered in portrait, left in landscape); the transport controls (previous, play/pause, next) sit at the bottom of the screen.
-5. Not yet checked on a device: the device test of the Spotify login and the turntable (M0 and M1).
+5. Version 0.2.3 changes: the walnut plinth and its wood grain are removed; the record is sized from the deck (up to 96% of the width, or 79% of the height) so it fills the screen; the tonearm pivot, base, arm, and a small rest post sit on the dark room background; the arm rests at -25 degrees to the right of the record; song details and controls stay at the bottom on iPhone and in the right column on iPad.
+6. Not yet checked on a device: the device test of the Spotify login and the turntable (M0 and M1).

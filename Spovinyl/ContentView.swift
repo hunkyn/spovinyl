@@ -89,9 +89,9 @@ struct ContentView: View {
                 .padding(.top, 8)
             deck(shown: shown)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 6)
-            VStack(spacing: 12) {
+                .padding(.horizontal, 6)
+                .padding(.vertical, 4)
+            VStack(spacing: 10) {
                 trackText(centered: true)
                 footer(centered: true)
                 errorBanner
@@ -102,7 +102,7 @@ struct ContentView: View {
                 }
             }
             .padding(.horizontal, 24)
-            .padding(.bottom, 10)
+            .padding(.bottom, 8)
         }
         .frame(maxWidth: 760)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -127,7 +127,6 @@ struct ContentView: View {
                 endScrub(at: value)
             }
         )
-        .aspectRatio(1.22, contentMode: .fit)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
