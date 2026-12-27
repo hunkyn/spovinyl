@@ -15,7 +15,6 @@ struct RecordView: View {
 
     var body: some View {
         let labelSize = diameter * 0.48
-        let artSize = labelSize * 0.68
         ZStack {
             Circle()
                 .fill(
@@ -38,7 +37,7 @@ struct RecordView: View {
             .frame(width: diameter, height: diameter)
             .rotationEffect(.degrees(angle))
 
-            label(size: labelSize, artSize: artSize)
+            label(size: labelSize)
             spindle
         }
         .frame(width: diameter, height: diameter)
@@ -76,8 +75,9 @@ struct RecordView: View {
             .padding(diameter * 0.03)
     }
 
-    /// Cream center label with the album art unchanged in the middle.
-    private func label(size: CGFloat, artSize: CGFloat) -> some View {
+    /// Round center label. The album art fills the circle, so no square edge shows.
+    /// The art stays still and unedited; it is only clipped to a circle at the corners.
+    private func label(size: CGFloat) -> some View {
         ZStack {
             Circle()
                 .fill(
@@ -90,16 +90,17 @@ struct RecordView: View {
                         endPoint: .bottomTrailing
                     )
                 )
-            Circle()
-                .strokeBorder(Color.black.opacity(0.18), lineWidth: 1)
             if let artwork {
                 Image(uiImage: artwork)
                     .resizable()
-                    .scaledToFit()
-                    .frame(width: artSize, height: artSize)
+                    .scaledToFill()
+                    .frame(width: size, height: size)
+                    .clipShape(Circle())
             } else {
                 placeholder(size: size)
             }
+            Circle()
+                .strokeBorder(Color.black.opacity(0.18), lineWidth: 1)
         }
         .frame(width: size, height: size)
     }
