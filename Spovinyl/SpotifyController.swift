@@ -45,6 +45,8 @@ final class SpotifyController: NSObject, ObservableObject {
     @Published private(set) var state: ConnectionState = .disconnected
     @Published private(set) var hasSavedToken = false
     @Published private(set) var needsReauthorization = false
+    /// True while the old Spotify-app sign-in (or its fallback) is active.
+    @Published private(set) var isAppSignIn = false
 
     // Track info. Text comes unmodified from Spotify.
     @Published private(set) var trackURI = ""
@@ -131,6 +133,7 @@ final class SpotifyController: NSObject, ObservableObject {
         }
         errorMessage = nil
         needsReauthorization = false
+        isAppSignIn = false
         didTryRefresh = false
         shouldWakeSpotify = false
         didWakeSpotify = false
@@ -145,8 +148,38 @@ final class SpotifyController: NSObject, ObservableObject {
                     self.exchangeCode(code, verifier: verifier)
                 case .cancelled:
                     self.state = .disconnected
-                case .failure(let message):
-                    self.state = .failed(message)
+                case .failure:
+                    // The web page failed or returned an error. Use the Spotify app instead.
+                    self.connectWithSpotifyApp()
+                }
+            }
+        }
+    }
+
+    /// Old sign-in path: opens the Spotify app for access. Also the fallback when
+    /// the web sign-in page fails or the redirect returns an error.
+    func connectWithSpotifyApp() {
+        guard isConfigured else {
+            errorMessage = "Add your Spotify Client ID in Spovinyl/Config.swift (or set the SPOTIFY_CLIENT_ID repository variable), then rebuild."
+            return
+        }
+        errorMessage = nil
+        needsReauthorization = false
+        didTryRefresh = false
+        shouldWakeSpotify = false
+        didWakeSpotify = false
+        reconnectWorkItem?.cancel()
+        reconnectWorkItem = nil
+        loginSession.cancel()
+        isAppSignIn = true
+        state = .authorizing
+        let remote = ensureAppRemote()
+        remote.authorizeAndPlayURI("") { [weak self] spotifyInstalled in
+            if !spotifyInstalled {
+                DispatchQueue.main.async {
+                    guard let self else { return }
+                    self.isAppSignIn = false
+                    self.state = .failed("The Spotify app is not installed. Install it from the App Store, then connect again.")
                 }
             }
         }
@@ -187,8 +220,10 @@ final class SpotifyController: NSObject, ObservableObject {
                     self.shouldWakeSpotify = true
                     self.didWakeSpotify = false
                     self.connectRemote()
-                case .failure(let error):
-                    self.state = .failed("Spotify sign-in failed. \(error.localizedDescription)")
+                case .failure:
+                    // Token exchange failed (for example a redirect mismatch).
+                    // Fall back to the Spotify app sign-in.
+                    self.connectWithSpotifyApp()
                 }
             }
         }
@@ -257,13 +292,20 @@ final class SpotifyController: NSObject, ObservableObject {
             let existingRefresh = tokens?.refreshToken
             saveTokens(SpotifyTokens(accessToken: token, refreshToken: existingRefresh, expiresAt: nil))
             remote.connectionParameters.accessToken = token
+            isAppSignIn = false
+            needsReauthorization = false
+            shouldWakeSpotify = false
+            didWakeSpotify = false
             state = .connecting
             remote.connect()
         } else if let description = parameters?[SPTAppRemoteErrorDescriptionKey] {
+            isAppSignIn = false
             state = .failed(description)
         } else if let description = parameters?[SPTAppRemoteErrorKey] {
+            isAppSignIn = false
             state = .failed(description)
         } else {
+            isAppSignIn = false
             state = .failed("Spotify returned no access token.")
         }
     }
@@ -322,6 +364,7 @@ final class SpotifyController: NSObject, ObservableObject {
         appRemote?.connectionParameters.accessToken = nil
         state = .disconnected
         needsReauthorization = false
+        isAppSignIn = false
         errorMessage = nil
         canPlayOnDemand = nil
         savedStateFetchedURI = ""
@@ -761,6 +804,7 @@ extension SpotifyController: SPTAppRemoteDelegate {
         shouldWakeSpotify = false
         didWakeSpotify = false
         didTryRefresh = false
+        isAppSignIn = false
         state = .connected
         needsReauthorization = false
         errorMessage = nil

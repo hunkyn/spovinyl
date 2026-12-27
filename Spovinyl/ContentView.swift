@@ -402,6 +402,23 @@ struct ContentView: View {
                 .disabled(!spotify.canConnect)
                 .opacity(spotify.canConnect ? 1 : 0.6)
                 .accessibilityLabel(connectTitle)
+
+                if spotify.canConnect {
+                    Button {
+                        spotify.connectWithSpotifyApp()
+                    } label: {
+                        Text("Use Spotify app sign-in")
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(Theme.cream.opacity(0.85))
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 9)
+                            .frame(maxWidth: .infinity)
+                            .background(Capsule().fill(Theme.panel))
+                            .overlay(Capsule().strokeBorder(Theme.panelStroke, lineWidth: 1))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Sign in with the Spotify app")
+                }
             }
         }
     }
@@ -420,7 +437,7 @@ struct ContentView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         } else if spotify.state == .authorizing {
-            Text("Sign in to Spotify in the window that opens. You return to Spovinyl automatically.")
+            Text(spotify.isAppSignIn ? "Switch to the Spotify app and allow access. You return to Spovinyl automatically." : "Sign in to Spotify in the window that opens. You return to Spovinyl automatically.")
                 .font(.footnote)
                 .foregroundStyle(Theme.creamDim)
                 .fixedSize(horizontal: false, vertical: true)

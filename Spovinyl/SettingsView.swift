@@ -142,6 +142,26 @@ struct SettingsView: View {
                     .disabled(!spotify.canConnect)
                     .opacity(spotify.canConnect ? 1 : 0.6)
                     .accessibilityLabel(connectButtonTitle)
+
+                    if spotify.canConnect {
+                        Button {
+                            spotify.connectWithSpotifyApp()
+                        } label: {
+                            HStack(spacing: 6) {
+                                Image(systemName: "arrow.triangle.2.circlepath")
+                                Text("Use Spotify app sign-in")
+                            }
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(Theme.cream.opacity(0.85))
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 9)
+                            .frame(maxWidth: .infinity)
+                            .background(Capsule().fill(Theme.panel))
+                            .overlay(Capsule().strokeBorder(Theme.panelStroke, lineWidth: 1))
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Sign in with the Spotify app")
+                    }
                 }
 
                 HStack(spacing: 10) {
@@ -209,7 +229,7 @@ struct SettingsView: View {
         case .connected:
             return "Connected to Spotify"
         case .authorizing:
-            return "Check the Spotify app"
+            return spotify.isAppSignIn ? "Waiting for the Spotify app" : "Sign in to Spotify"
         case .connecting:
             return spotify.hasTrack ? "Reconnecting..." : "Connecting..."
         case .disconnected:
@@ -224,6 +244,9 @@ struct SettingsView: View {
         case .connected:
             return "Spovinyl follows and controls playback in Spotify."
         case .authorizing:
+            if spotify.isAppSignIn {
+                return "Switch to Spotify and allow access. You return here automatically."
+            }
             return "Sign in to Spotify in the window that opens. You return here automatically."
         case .connecting:
             return "Spovinyl is connecting quietly. Your last song stays on the turntable."
