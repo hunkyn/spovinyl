@@ -2,7 +2,7 @@
 
 A personal vinyl-turntable app for iPhone and iPad that controls Spotify playback. Spotify plays the music. This app is the turntable.
 
-Status: milestone 2 complete, and the requested milestone 3 parts (turntable screen, crate, quiet Spotify reconnect, round cover label, like button, settings sheet, token refresh, shuffle/repeat, last-track restore, and crate options, version 0.4.1 with Spotify-app sign-in fallback). See [PLAN.md](PLAN.md).
+Status: milestone 2 complete, and the requested milestone 3 parts (turntable screen, crate, quiet Spotify reconnect, round cover label, like button, settings sheet, token refresh, shuffle/repeat, last-track restore, and crate options, version 0.4.2 with Spotify-app sign-in fallback and a larger cover label). See [PLAN.md](PLAN.md).
 
 ## Download the unsigned IPA
 

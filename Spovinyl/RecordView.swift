@@ -14,7 +14,8 @@ struct RecordView: View {
     let hasTrack: Bool
 
     var body: some View {
-        let labelSize = diameter * 0.48
+        // A large label (60% of the record) shows the cover art better.
+        let labelSize = diameter * 0.60
         ZStack {
             Circle()
                 .fill(
