@@ -210,3 +210,11 @@ Built (version 0.6.0, build 19):
 3. `AppleMusicController`: reads the current album ID from the playing item; `PlaybackModel` exposes it. Spotify stays unchanged.
 4. Not yet checked on a device: pin the playing album, play it from the crate, search the library, reload the library, and check the NOW PLAYING marker.
 
+## 18. Version 0.6.1 status
+
+Built (version 0.6.1, build 20):
+1. Media Player can give no artwork for songs streamed from Apple Music, such as radio. `AppleArtworkFetcher` now looks up the song in the public iTunes Search API by store ID, or by title and artist, and downloads a 600x600 cover. It needs no key.
+2. `AppleMusicController` loads the local artwork first. When it is missing, it fetches the catalog cover, saves it with the last track, and posts a notice.
+3. `RecordStore` fills in the cover on a pinned album when the cover arrives, and on launch for pinned Apple Music albums that still have no cover.
+4. Not yet checked on a device: the cover on the turntable and in the crate while Apple Music radio plays.
+

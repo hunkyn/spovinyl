@@ -19,10 +19,34 @@ final class RecordStore: ObservableObject {
 
     private let key = "spovinyl.pinnedRecords.v1"
     private let defaults: UserDefaults
+    private var artworkObserver: NSObjectProtocol?
+    private var backfillingURIs = Set<String>()
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         load()
+        artworkObserver = NotificationCenter.default.addObserver(
+            forName: .appleArtworkLoaded,
+            object: nil,
+            queue: .main
+        ) { [weak self] note in
+            guard let self,
+                  let info = note.userInfo,
+                  let data = info["data"] as? Data else { return }
+            var uris: [String] = []
+            if let uri = info["uri"] as? String { uris.append(uri) }
+            if let albumURI = info["albumURI"] as? String { uris.append(albumURI) }
+            self.setArtwork(data, for: uris)
+        }
+        for record in records {
+            backfillAppleCover(for: record)
+        }
+    }
+
+    deinit {
+        if let artworkObserver {
+            NotificationCenter.default.removeObserver(artworkObserver)
+        }
     }
 
     func contains(uri: String) -> Bool {
@@ -50,6 +74,7 @@ final class RecordStore: ObservableObject {
         )
         records.insert(record, at: 0)
         save()
+        backfillAppleCover(for: record)
         return true
     }
 
@@ -74,6 +99,35 @@ final class RecordStore: ObservableObject {
     private func save() {
         guard let data = try? JSONEncoder().encode(records) else { return }
         defaults.set(data, forKey: key)
+    }
+
+    /// Fills a missing cover for an Apple Music album in the crate.
+    /// The crate shows the cover of an album pinned from radio.
+    private func backfillAppleCover(for record: PinnedRecord) {
+        guard record.imageData == nil,
+              record.uri.hasPrefix("applemusic:album:"),
+              !backfillingURIs.contains(record.uri) else { return }
+        backfillingURIs.insert(record.uri)
+        AppleArtworkFetcher.albumCover(title: record.title, artist: record.subtitle) { [weak self] data in
+            guard let self else { return }
+            self.backfillingURIs.remove(record.uri)
+            guard let data else { return }
+            self.setArtwork(data, for: [record.uri])
+        }
+    }
+
+    /// Stores a loaded cover on pinned records that match the URI and have no cover.
+    private func setArtwork(_ data: Data, for uris: [String]) {
+        let targets = Set(uris.filter { !$0.isEmpty })
+        guard !targets.isEmpty else { return }
+        var changed = false
+        for index in records.indices where records[index].imageData == nil && targets.contains(records[index].uri) {
+            records[index].imageData = data
+            changed = true
+        }
+        if changed {
+            save()
+        }
     }
 }
 

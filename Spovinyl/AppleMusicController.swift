@@ -3,6 +3,11 @@ import Foundation
 import MediaPlayer
 import UIKit
 
+extension Notification.Name {
+    /// Posted on the main thread when the cover for the current Apple Music song is loaded.
+    static let appleArtworkLoaded = Notification.Name("spovinyl.appleArtworkLoaded")
+}
+
 /// An album or playlist from the user's Apple Music library that can be pinned in the crate.
 struct AppleLibraryItem: Identifiable, Equatable {
     let id: String
@@ -129,6 +134,8 @@ final class AppleMusicController: NSObject, ObservableObject {
     private var isMonitoring = false
     private var observers: [NSObjectProtocol] = []
     private var artworkKey = ""
+    private var artworkFetchKey = ""
+    private var artworkStoreID = ""
     private var refreshScheduled = false
     private var pendingForceTrackUpdate = false
 
@@ -151,6 +158,14 @@ final class AppleMusicController: NSObject, ObservableObject {
     /// The artwork PNG is made only when this is called.
     var currentAlbumItem: AppleLibraryItem? {
         guard state == .connected, hasTrack, !albumURI.isEmpty else { return nil }
+        if artwork == nil {
+            fetchRemoteArtwork(
+                for: trackURI,
+                storeID: artworkStoreID,
+                title: trackName,
+                artist: artistName
+            )
+        }
         let title = cleanText(albumName) ?? cleanText(trackName) ?? "Album"
         return AppleLibraryItem(
             id: albumURI,
@@ -375,15 +390,20 @@ final class AppleMusicController: NSObject, ObservableObject {
             albumURI = albumID != 0 ? "applemusic:album:\(albumID)" : ""
             reconcileContext(for: item)
             if artworkKey != uri {
-                artworkKey = uri
-                Diagnostics.step("read artwork")
-                artwork = item.artwork?.image(at: CGSize(width: 600, height: 600))
+                artworkKey = ""
+                artwork = nil
+                artworkFetchKey = ""
             }
-            Diagnostics.step("save last track")
-            persistLastTrack()
         } else if !duration.isFinite || duration <= 0 {
             let itemDuration = item.playbackDuration
             duration = itemDuration.isFinite && itemDuration > 0 ? itemDuration : 0
+        }
+        if artwork == nil {
+            readArtwork(for: item, uri: uri, force: forceTrackUpdate)
+        }
+        if changed {
+            Diagnostics.step("save last track")
+            persistLastTrack()
         }
 
         Diagnostics.step("read playback")
@@ -431,6 +451,60 @@ final class AppleMusicController: NSObject, ObservableObject {
             contextURI = albumURI
             contextTitle = cleanText(item.albumTitle) ?? ""
         }
+    }
+
+    /// Loads the cover for the current song. Media Player can return no artwork
+    /// for songs streamed from Apple Music, such as radio. In that case, look up
+    /// the same song in the Apple catalog and download its cover.
+    private func readArtwork(for item: MPMediaItem, uri: String, force: Bool) {
+        if force {
+            artworkFetchKey = ""
+        }
+        if artworkKey != uri {
+            artwork = nil
+        }
+        artworkStoreID = item.playbackStoreID
+        if let image = item.artwork?.image(at: CGSize(width: 600, height: 600)) {
+            artwork = image
+            artworkKey = uri
+            Diagnostics.step("artwork local")
+            persistLastTrack()
+            postArtworkLoaded()
+            return
+        }
+        fetchRemoteArtwork(
+            for: uri,
+            storeID: item.playbackStoreID,
+            title: item.title ?? trackName,
+            artist: item.artist ?? artistName
+        )
+    }
+
+    private func fetchRemoteArtwork(for uri: String, storeID: String, title: String, artist: String) {
+        guard artworkFetchKey != uri else { return }
+        artworkFetchKey = uri
+        Diagnostics.step("fetch artwork")
+        AppleArtworkFetcher.songCover(storeID: storeID, title: title, artist: artist) { [weak self] data in
+            guard let self,
+                  self.trackURI == uri,
+                  self.artwork == nil,
+                  let data,
+                  let image = UIImage(data: data) else { return }
+            self.artwork = image
+            self.artworkKey = uri
+            Diagnostics.step("artwork remote")
+            self.persistLastTrack()
+            self.postArtworkLoaded()
+        }
+    }
+
+    private func postArtworkLoaded() {
+        guard let data = artwork?.pngData() else { return }
+        var info: [String: Any] = ["uri": trackURI, "data": data]
+        if !albumURI.isEmpty {
+            info["albumURI"] = albumURI
+        }
+        NotificationCenter.default.post(name: .appleArtworkLoaded, object: nil, userInfo: info)
     }
 
     // MARK: - Commands
@@ -681,6 +755,8 @@ final class AppleMusicController: NSObject, ObservableObject {
         duration = 0
         artwork = nil
         artworkKey = ""
+        artworkFetchKey = ""
+        artworkStoreID = ""
         position = 0
         positionDate = Date()
         isPaused = true
