@@ -280,6 +280,9 @@ final class AppleMusicController: NSObject, ObservableObject {
             Diagnostics.step("start monitoring")
             player.beginGeneratingPlaybackNotifications()
             let center = NotificationCenter.default
+            // Only the now-playing item notification is used. The playback-state
+            // notification fires during play/pause, and reading the player at that
+            // moment can stop the app. Play and pause update the screen by themselves.
             observers.append(
                 center.addObserver(
                     forName: .MPMusicPlayerControllerNowPlayingItemDidChange,
@@ -287,15 +290,6 @@ final class AppleMusicController: NSObject, ObservableObject {
                     queue: .main
                 ) { [weak self] _ in
                     self?.scheduleRefresh(forceTrackUpdate: true)
-                }
-            )
-            observers.append(
-                center.addObserver(
-                    forName: .MPMusicPlayerControllerPlaybackStateDidChange,
-                    object: player,
-                    queue: .main
-                ) { [weak self] _ in
-                    self?.scheduleRefresh(forceTrackUpdate: false)
                 }
             )
             isMonitoring = true
@@ -315,14 +309,14 @@ final class AppleMusicController: NSObject, ObservableObject {
         Diagnostics.step("stop monitoring")
     }
 
-    /// Reads the Music app state on the next run loop, after the notification is done.
-    /// Several notifications before the read share one read.
-    private func scheduleRefresh(forceTrackUpdate: Bool) {
+    /// Reads the Music app state after a short wait, so the Music app has
+    /// finished its change. Several notifications share one read.
+    private func scheduleRefresh(forceTrackUpdate: Bool, delay: TimeInterval = 0.5) {
         guard state == .connected else { return }
         pendingForceTrackUpdate = pendingForceTrackUpdate || forceTrackUpdate
         guard !refreshScheduled else { return }
         refreshScheduled = true
-        DispatchQueue.main.async { [weak self] in
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
             guard let self else { return }
             self.refreshScheduled = false
             let force = self.pendingForceTrackUpdate
@@ -343,6 +337,7 @@ final class AppleMusicController: NSObject, ObservableObject {
         Diagnostics.step("read state")
         let player = systemPlayer()
         let now = Date()
+        Diagnostics.step("read item")
         guard let item = player.nowPlayingItem else {
             Diagnostics.step("no item")
             if !trackURI.isEmpty {
@@ -362,17 +357,21 @@ final class AppleMusicController: NSObject, ObservableObject {
             reconcileContext(for: item)
             if artworkKey != uri {
                 artworkKey = uri
+                Diagnostics.step("read artwork")
                 artwork = item.artwork?.image(at: CGSize(width: 600, height: 600))
             }
+            Diagnostics.step("save last track")
             persistLastTrack()
         } else if duration <= 0 {
             duration = item.playbackDuration
         }
 
+        Diagnostics.step("read playback")
         let playing = player.playbackState == .playing
         isPaused = !playing
         position = player.currentPlaybackTime
         positionDate = now
+        Diagnostics.step("read modes")
         isShuffling = player.shuffleMode == .songs || player.shuffleMode == .albums
         switch player.repeatMode {
         case .one:
@@ -411,63 +410,87 @@ final class AppleMusicController: NSObject, ObservableObject {
 
     // MARK: - Commands
 
+    /// Sends a command to the Music app after the button update has finished.
+    private func performCommand(_ name: String, _ action: @escaping (MPMusicPlayerController) -> Void) {
+        guard state == .connected else { return }
+        let player = systemPlayer()
+        Diagnostics.step("cmd \(name)")
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.state == .connected else { return }
+            action(player)
+            Diagnostics.step("cmd done")
+        }
+    }
+
     func togglePlayPause() {
         guard state == .connected, hasTrack else { return }
-        let player = systemPlayer()
-        if isPaused {
-            player.play()
-            positionDate = Date()
+        let shouldPlay = isPaused
+        let now = Date()
+        if shouldPlay {
+            positionDate = now
             isPaused = false
         } else {
-            let now = Date()
             position = livePosition(at: now)
             positionDate = now
-            player.pause()
             isPaused = true
         }
         errorMessage = nil
+        performCommand(shouldPlay ? "play" : "pause") { player in
+            if shouldPlay {
+                player.play()
+            } else {
+                player.pause()
+            }
+        }
     }
 
     func skipToNext() {
         guard state == .connected, canSkipNext, hasTrack else { return }
-        systemPlayer().skipToNextItem()
+        performCommand("next") { $0.skipToNextItem() }
     }
 
     func skipToPrevious() {
         guard state == .connected, canSkipPrevious, hasTrack else { return }
-        systemPlayer().skipToPreviousItem()
+        performCommand("previous") { $0.skipToPreviousItem() }
     }
 
     func seek(to seconds: Double) {
         guard state == .connected, canSeek, hasTrack else { return }
-        let player = systemPlayer()
         let upper = duration > 0 ? duration : max(seconds, 0)
         let clamped = min(max(seconds, 0), upper)
-        player.currentPlaybackTime = clamped
         position = clamped
         positionDate = Date()
+        performCommand("seek") { $0.currentPlaybackTime = clamped }
     }
 
     func toggleShuffle() {
         guard state == .connected, hasTrack else { return }
         let newValue = !isShuffling
-        systemPlayer().shuffleMode = newValue ? .songs : .off
         isShuffling = newValue
+        performCommand("shuffle") { $0.shuffleMode = newValue ? .songs : .off }
     }
 
     func cycleRepeat() {
         guard state == .connected, hasTrack else { return }
-        let player = systemPlayer()
+        let next: PlayerRepeatState
         switch repeatState {
         case .off:
-            player.repeatMode = MPMusicRepeatMode.all
-            repeatState = .all
+            next = .all
         case .all:
-            player.repeatMode = MPMusicRepeatMode.one
-            repeatState = .one
+            next = .one
         case .one:
-            player.repeatMode = MPMusicRepeatMode.none
-            repeatState = .off
+            next = .off
+        }
+        repeatState = next
+        performCommand("repeat") { player in
+            switch next {
+            case .off:
+                player.repeatMode = MPMusicRepeatMode.none
+            case .all:
+                player.repeatMode = MPMusicRepeatMode.all
+            case .one:
+                player.repeatMode = MPMusicRepeatMode.one
+            }
         }
     }
 
@@ -504,19 +527,20 @@ final class AppleMusicController: NSObject, ObservableObject {
             title = cleanText(collection.representativeItem?.title) ?? ""
         }
 
-        Diagnostics.step("play record")
         errorMessage = nil
         contextURI = uri
         contextTitle = title
-        let player = systemPlayer()
-        player.setQueue(with: collection)
-        player.play()
         position = 0
         positionDate = Date()
         isPaused = false
-
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
-            self?.scheduleRefresh(forceTrackUpdate: true)
+        let player = systemPlayer()
+        Diagnostics.step("cmd play record")
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.state == .connected else { return }
+            player.setQueue(with: collection)
+            player.play()
+            Diagnostics.step("cmd done")
+            self.scheduleRefresh(forceTrackUpdate: true, delay: 0.8)
         }
         completion(true)
     }
