@@ -88,6 +88,15 @@ final class PlaybackModel: ObservableObject {
 
     func setSource(_ newSource: MusicSource) {
         guard newSource != source else { return }
+        // The source picker calls this while SwiftUI updates the view.
+        // Change the source on the next run loop.
+        DispatchQueue.main.async { [weak self] in
+            guard let self, newSource != self.source else { return }
+            self.applySource(newSource)
+        }
+    }
+
+    private func applySource(_ newSource: MusicSource) {
         localError = nil
         switch source {
         case .appleMusic:
@@ -97,12 +106,8 @@ final class PlaybackModel: ObservableObject {
         }
         source = newSource
         defaults.set(newSource.rawValue, forKey: sourceKey)
-        switch newSource {
-        case .appleMusic:
-            appleMusic.handleForeground()
-        case .spotify:
-            spotify.handleForeground()
-        }
+        // Do not auto-connect here. The connect button starts the new service
+        // after the screen has settled, so the source switch stays safe.
     }
 
     // MARK: - Connection

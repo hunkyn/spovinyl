@@ -160,17 +160,16 @@ final class AppleMusicController: NSObject, ObservableObject {
             becomeConnected()
         case .notDetermined:
             state = .authorizing
-            MPMediaLibrary.requestAuthorization { [weak self] status in
-                DispatchQueue.main.async {
-                    guard let self else { return }
-                    switch status {
-                    case .authorized:
-                        self.becomeConnected()
-                    case .denied, .restricted:
-                        self.state = .failed("Allow Spovinyl to use Apple Music in Settings > Privacy & Security > Media & Apple Music.")
-                    default:
-                        self.state = .failed("Apple Music access was not allowed.")
-                    }
+            Task { @MainActor [weak self] in
+                let status = await MPMediaLibrary.requestAuthorization()
+                guard let self else { return }
+                switch status {
+                case .authorized:
+                    self.becomeConnected()
+                case .denied, .restricted:
+                    self.state = .failed("Allow Spovinyl to use Apple Music in Settings > Privacy & Security > Media & Apple Music.")
+                default:
+                    self.state = .failed("Apple Music access was not allowed.")
                 }
             }
         case .denied, .restricted:
@@ -188,8 +187,12 @@ final class AppleMusicController: NSObject, ObservableObject {
     private func becomeConnected() {
         errorMessage = nil
         state = .connected
-        startMonitoring()
-        applyPlayerState(forceTrackUpdate: true)
+        // Read the Music app state after SwiftUI has finished its update.
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.state == .connected else { return }
+            self.startMonitoring()
+            self.applyPlayerState(forceTrackUpdate: true)
+        }
     }
 
     /// Called on launch and when the app returns to the foreground.
@@ -198,8 +201,11 @@ final class AppleMusicController: NSObject, ObservableObject {
         if state != .connected {
             becomeConnected()
         } else {
-            startMonitoring()
-            applyPlayerState(forceTrackUpdate: false)
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.state == .connected else { return }
+                self.startMonitoring()
+                self.applyPlayerState(forceTrackUpdate: false)
+            }
         }
     }
 
