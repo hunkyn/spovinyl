@@ -1,8 +1,8 @@
 import Combine
 import Foundation
 
-/// A Spotify record pinned in the crate. The title and subtitle come from Spotify;
-/// the cover image is stored unchanged as PNG data.
+/// A record pinned in the crate. Apple Music and Spotify records share the crate.
+/// The title and subtitle come from the active service; the cover image is stored unchanged as PNG data.
 struct PinnedRecord: Identifiable, Codable, Equatable {
     let id: UUID
     let uri: String
@@ -58,7 +58,7 @@ final class RecordStore: ObservableObject {
         save()
     }
 
-    /// Changes the name shown in the crate. The Spotify link stays the same.
+    /// Changes the name shown in the crate. The record URI stays the same.
     func rename(_ record: PinnedRecord, to title: String) {
         let clean = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !clean.isEmpty, let index = records.firstIndex(where: { $0.id == record.id }) else { return }

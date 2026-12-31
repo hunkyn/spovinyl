@@ -53,6 +53,7 @@ final class PlaybackModel: ObservableObject {
     var albumName: String { isAppleMusic ? appleMusic.albumName : spotify.albumName }
     var contextTitle: String { isAppleMusic ? appleMusic.contextTitle : spotify.contextTitle }
     var contextURI: String { isAppleMusic ? appleMusic.contextURI : spotify.contextURI }
+    var albumURI: String { isAppleMusic ? appleMusic.albumURI : "" }
     var duration: Double { isAppleMusic ? appleMusic.duration : spotify.duration }
     var artwork: UIImage? { isAppleMusic ? appleMusic.artwork : spotify.artwork }
 
@@ -237,6 +238,12 @@ final class PlaybackModel: ObservableObject {
         } else {
             spotify.dismissError()
         }
+    }
+
+    /// The current Apple Music album as a crate record, or nil when not available.
+    func currentAppleAlbumItem() -> AppleLibraryItem? {
+        guard isAppleMusic else { return nil }
+        return appleMusic.currentAlbumItem
     }
 
     /// Reads the Music app state now (Apple Music only).

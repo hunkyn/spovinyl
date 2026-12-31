@@ -202,3 +202,11 @@ Built (version 0.5.5, build 18):
 2. `Theme.time` returns `0:00` for NaN or infinity and caps the value. `AppleMusicController` stores 0 for a non-finite position or duration and clamps the live position. `ContentView` clamps the displayed seconds and slider fraction.
 3. Not yet checked on a device: reopen the app after pause and check that it stays open.
 
+## 17. Version 0.6.0 status
+
+Built (version 0.6.0, build 19):
+1. `CrateView`: when Apple Music is connected with a song, the crate shows a "Pin playing album" button. It pins the current album with its title, artist, and cover. A pinned playing album is marked NOW PLAYING, even when playback started in the Music app.
+2. `AddRecordView`: the Apple Music library picker has a search field and a Reload library button, so a large library is easier to use.
+3. `AppleMusicController`: reads the current album ID from the playing item; `PlaybackModel` exposes it. Spotify stays unchanged.
+4. Not yet checked on a device: pin the playing album, play it from the crate, search the library, reload the library, and check the NOW PLAYING marker.
+

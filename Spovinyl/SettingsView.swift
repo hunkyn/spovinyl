@@ -415,7 +415,7 @@ struct SettingsView: View {
 
     private var crateHint: String {
         if player.isAppleMusic {
-            return "Pin an album or playlist from your Apple Music library. Tap its sleeve in the crate to play it."
+            return "Pin an album or playlist from your Apple Music library, or pin the playing album in the crate. Tap a sleeve to play it."
         }
         return "Paste a Spotify link to pin a record. Tap its sleeve in the crate to play it."
     }

@@ -26,7 +26,7 @@ struct CrateView: View {
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 16) {
                     topBar
-                    heading
+                    crateHeader
                     if let message {
                         banner(message)
                     }
@@ -156,6 +156,73 @@ struct CrateView: View {
         }
     }
 
+    private var crateHeader: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            heading
+            if let albumURI = playingAlbumURI {
+                let pinned = crate.contains(uri: albumURI)
+                Button {
+                    pinPlayingAlbum()
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: pinned ? "checkmark.circle.fill" : "plus.circle")
+                            .font(.caption.weight(.bold))
+                        Text(pinned ? "Playing album is pinned" : "Pin playing album")
+                            .font(.footnote.weight(.semibold))
+                    }
+                    .foregroundStyle(pinned ? Theme.accent : Theme.ink)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .background {
+                        if pinned {
+                            Capsule().fill(Theme.panel)
+                        } else {
+                            Capsule().fill(
+                                LinearGradient(
+                                    colors: [Theme.accent, Theme.accentDeep],
+                                    startPoint: .topLeading,
+                                    endPoint: .bottomTrailing
+                                )
+                            )
+                        }
+                    }
+                    .overlay(
+                        Capsule().strokeBorder(
+                            pinned ? Theme.accent.opacity(0.4) : Color.clear,
+                            lineWidth: 1
+                        )
+                    )
+                }
+                .buttonStyle(.plain)
+                .disabled(pinned)
+                .accessibilityLabel(pinned ? "Playing album is pinned" : "Pin playing album")
+            }
+        }
+    }
+
+    private var playingAlbumURI: String? {
+        guard player.isAppleMusic, player.isConnected, player.hasTrack else { return nil }
+        let uri = player.albumURI
+        return uri.isEmpty ? nil : uri
+    }
+
+    private func pinPlayingAlbum() {
+        guard let item = player.currentAppleAlbumItem() else {
+            message = "This album is not in your Apple Music library."
+            return
+        }
+        message = nil
+        if !crate.add(
+            uri: item.uri,
+            kind: item.kind,
+            title: item.title,
+            subtitle: item.subtitle,
+            imageData: item.imageData
+        ) {
+            message = "This album is already in your crate."
+        }
+    }
+
     private var heading: some View {
         HStack(alignment: .bottom, spacing: 14) {
             VStack(alignment: .leading, spacing: 4) {
@@ -245,7 +312,7 @@ struct CrateView: View {
 
     private var emptyStateText: String {
         if player.isAppleMusic {
-            return "Tap Add record to pin an album or playlist from your Apple Music library. Then tap its sleeve to play it on the turntable."
+            return "Tap Add record to pin an album or playlist from your Apple Music library, or tap Pin playing album. Then tap its sleeve to play it on the turntable."
         }
         return "Paste a Spotify link to pin a track, album, or playlist. Then tap its sleeve to play it on the turntable."
     }
@@ -426,7 +493,9 @@ struct CrateView: View {
     private func isCurrent(_ record: PinnedRecord) -> Bool {
         guard player.isConnected, player.hasTrack else { return false }
         if record.uri == player.trackURI { return true }
-        return !player.contextURI.isEmpty && record.uri == player.contextURI
+        if !player.contextURI.isEmpty && record.uri == player.contextURI { return true }
+        if player.isAppleMusic && !player.albumURI.isEmpty && record.uri == player.albumURI { return true }
+        return false
     }
 
     private func openActionTitle(_ record: PinnedRecord) -> String {
@@ -506,6 +575,7 @@ struct AddRecordView: View {
     @State private var appleContents: AppleLibraryContents?
     @State private var isLoadingLibrary = false
     @State private var appleMessage: String?
+    @State private var query = ""
 
     var body: some View {
         ZStack {
@@ -586,12 +656,34 @@ struct AddRecordView: View {
                     .font(.footnote)
                     .foregroundStyle(Theme.creamDim)
                     .fixedSize(horizontal: false, vertical: true)
-            } else {
-                if !appleContents.playlists.isEmpty {
-                    appleSection(title: "PLAYLISTS", items: appleContents.playlists)
+                Button {
+                    reloadAppleLibrary()
+                } label: {
+                    Text("Reload library")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(Theme.accent)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 9)
+                        .background(Capsule().fill(Theme.accent.opacity(0.12)))
                 }
-                if !appleContents.albums.isEmpty {
-                    appleSection(title: "ALBUMS", items: appleContents.albums)
+                .buttonStyle(.plain)
+                .accessibilityLabel("Reload library")
+            } else {
+                appleSearchRow
+                let playlists = filtered(appleContents.playlists)
+                let albums = filtered(appleContents.albums)
+                if playlists.isEmpty && albums.isEmpty {
+                    Text("No albums or playlists match your search.")
+                        .font(.footnote)
+                        .foregroundStyle(Theme.creamDim)
+                        .fixedSize(horizontal: false, vertical: true)
+                } else {
+                    if !playlists.isEmpty {
+                        appleSection(title: "PLAYLISTS", items: playlists)
+                    }
+                    if !albums.isEmpty {
+                        appleSection(title: "ALBUMS", items: albums)
+                    }
                 }
             }
         } else {
@@ -608,6 +700,65 @@ struct AddRecordView: View {
         }
     }
 
+    private var appleSearchRow: some View {
+        HStack(spacing: 8) {
+            HStack(spacing: 8) {
+                Image(systemName: "magnifyingglass")
+                    .font(.footnote)
+                    .foregroundStyle(Theme.creamDim)
+                TextField("Search albums and playlists", text: $query)
+                    .textFieldStyle(.plain)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.cream)
+                if !query.isEmpty {
+                    Button {
+                        query = ""
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.footnote)
+                            .foregroundStyle(Theme.creamDim)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Clear search")
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .background(RoundedRectangle(cornerRadius: 12).fill(Color.white.opacity(0.06)))
+            .overlay(
+                RoundedRectangle(cornerRadius: 12)
+                    .strokeBorder(Theme.panelStroke, lineWidth: 1)
+            )
+            Button {
+                reloadAppleLibrary()
+            } label: {
+                Image(systemName: "arrow.clockwise")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(Theme.cream)
+                    .frame(width: 38, height: 38)
+                    .background(RoundedRectangle(cornerRadius: 12).fill(Theme.panel))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 12)
+                            .strokeBorder(Theme.panelStroke, lineWidth: 1)
+                    )
+            }
+            .buttonStyle(.plain)
+            .disabled(isLoadingLibrary)
+            .accessibilityLabel("Reload library")
+        }
+    }
+
+    private func filtered(_ items: [AppleLibraryItem]) -> [AppleLibraryItem] {
+        let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return items }
+        return items.filter {
+            $0.title.localizedCaseInsensitiveContains(text)
+                || $0.subtitle.localizedCaseInsensitiveContains(text)
+        }
+    }
+
     private func loadAppleLibrary() {
         guard !isLoadingLibrary else { return }
         isLoadingLibrary = true
@@ -619,6 +770,13 @@ struct AddRecordView: View {
                 isLoadingLibrary = false
             }
         }
+    }
+
+    private func reloadAppleLibrary() {
+        guard !isLoadingLibrary else { return }
+        appleContents = nil
+        appleMessage = nil
+        loadAppleLibrary()
     }
 
     private func appleSection(title: String, items: [AppleLibraryItem]) -> some View {

@@ -98,6 +98,7 @@ final class AppleMusicController: NSObject, ObservableObject {
     @Published private(set) var albumName = ""
     @Published private(set) var contextTitle = ""
     @Published private(set) var contextURI = ""
+    @Published private(set) var albumURI = ""
     @Published private(set) var duration: Double = 0
     @Published private(set) var artwork: UIImage?
 
@@ -145,6 +146,21 @@ final class AppleMusicController: NSObject, ObservableObject {
     var isConfigured: Bool { true }
     var isConnected: Bool { state == .connected }
     var hasTrack: Bool { !trackURI.isEmpty && !trackName.isEmpty }
+
+    /// The album of the current song, shaped like a crate record, or nil when unknown.
+    /// The artwork PNG is made only when this is called.
+    var currentAlbumItem: AppleLibraryItem? {
+        guard state == .connected, hasTrack, !albumURI.isEmpty else { return nil }
+        let title = cleanText(albumName) ?? cleanText(trackName) ?? "Album"
+        return AppleLibraryItem(
+            id: albumURI,
+            uri: albumURI,
+            kind: "album",
+            title: title,
+            subtitle: cleanText(artistName) ?? "",
+            imageData: artwork?.pngData()
+        )
+    }
     /// The Media Player library cannot add songs to the library. The heart stays off.
     var canLike: Bool { false }
     var canConnect: Bool { state != .authorizing && state != .connected }
@@ -355,6 +371,8 @@ final class AppleMusicController: NSObject, ObservableObject {
             albumName = item.albumTitle ?? ""
             let itemDuration = item.playbackDuration
             duration = itemDuration.isFinite && itemDuration > 0 ? itemDuration : 0
+            let albumID = item.albumPersistentID
+            albumURI = albumID != 0 ? "applemusic:album:\(albumID)" : ""
             reconcileContext(for: item)
             if artworkKey != uri {
                 artworkKey = uri
@@ -396,9 +414,9 @@ final class AppleMusicController: NSObject, ObservableObject {
     }
 
     /// Keeps the crate "now playing" marker correct when the album changes.
+    /// When no pinned playlist is playing, follow the current album.
     private func reconcileContext(for item: MPMediaItem) {
         if contextURI.hasPrefix("applemusic:album:") {
-            let albumURI = "applemusic:album:\(item.albumPersistentID)"
             if contextURI != albumURI {
                 contextURI = ""
                 contextTitle = ""
@@ -408,6 +426,10 @@ final class AppleMusicController: NSObject, ObservableObject {
                 contextURI = ""
                 contextTitle = ""
             }
+        }
+        if contextURI.isEmpty, !albumURI.isEmpty {
+            contextURI = albumURI
+            contextTitle = cleanText(item.albumTitle) ?? ""
         }
     }
 
@@ -655,6 +677,7 @@ final class AppleMusicController: NSObject, ObservableObject {
         albumName = ""
         contextTitle = ""
         contextURI = ""
+        albumURI = ""
         duration = 0
         artwork = nil
         artworkKey = ""
