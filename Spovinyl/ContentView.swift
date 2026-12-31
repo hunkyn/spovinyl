@@ -575,15 +575,21 @@ struct ContentView: View {
 
     private func displaySeconds(live: Double) -> Double {
         if let scrubFraction {
-            return scrubFraction * player.duration
+            let duration = player.duration
+            let value = scrubFraction * duration
+            return duration.isFinite && duration > 0 && value.isFinite ? value : 0
         }
-        return live
+        return live.isFinite ? live : 0
     }
 
     private func displayFraction(live: Double) -> Double {
-        if let scrubFraction { return scrubFraction }
-        guard player.duration > 0 else { return 0 }
-        return min(max(live / player.duration, 0), 1)
+        if let scrubFraction {
+            return scrubFraction.isFinite ? min(max(scrubFraction, 0), 1) : 0
+        }
+        let duration = player.duration
+        guard duration.isFinite, duration > 0, live.isFinite else { return 0 }
+        let value = live / duration
+        return value.isFinite ? min(max(value, 0), 1) : 0
     }
 
     private func beginScrub(at fraction: Double) {

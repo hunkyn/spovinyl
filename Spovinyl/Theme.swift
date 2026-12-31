@@ -16,9 +16,11 @@ enum Theme {
     static let panelStroke = Color.white.opacity(0.09)
     static let ink = Color(red: 0.15, green: 0.08, blue: 0.04)
 
-    /// Formats seconds as m:ss.
+    /// Formats seconds as m:ss. Guards against NaN and infinity from the player.
     static func time(_ seconds: Double) -> String {
-        let total = max(Int(seconds.rounded(.down)), 0)
+        guard seconds.isFinite else { return "0:00" }
+        let safe = min(max(seconds, 0), 86_400 * 24)
+        let total = Int(safe.rounded(.down))
         return String(format: "%d:%02d", total / 60, total % 60)
     }
 }

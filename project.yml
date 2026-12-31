@@ -25,8 +25,8 @@ targets:
       path: Spovinyl/Info.plist
       properties:
         CFBundleDisplayName: Spovinyl
-        CFBundleShortVersionString: "0.5.4"
-        CFBundleVersion: "17"
+        CFBundleShortVersionString: "0.5.5"
+        CFBundleVersion: "18"
         CFBundleIconName: AppIcon
         LSRequiresIPhoneOS: true
         UILaunchScreen: {}

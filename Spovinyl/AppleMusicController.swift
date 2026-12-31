@@ -353,7 +353,8 @@ final class AppleMusicController: NSObject, ObservableObject {
             trackName = item.title ?? ""
             artistName = item.artist ?? ""
             albumName = item.albumTitle ?? ""
-            duration = item.playbackDuration
+            let itemDuration = item.playbackDuration
+            duration = itemDuration.isFinite && itemDuration > 0 ? itemDuration : 0
             reconcileContext(for: item)
             if artworkKey != uri {
                 artworkKey = uri
@@ -362,14 +363,16 @@ final class AppleMusicController: NSObject, ObservableObject {
             }
             Diagnostics.step("save last track")
             persistLastTrack()
-        } else if duration <= 0 {
-            duration = item.playbackDuration
+        } else if !duration.isFinite || duration <= 0 {
+            let itemDuration = item.playbackDuration
+            duration = itemDuration.isFinite && itemDuration > 0 ? itemDuration : 0
         }
 
         Diagnostics.step("read playback")
         let playing = player.playbackState == .playing
         isPaused = !playing
-        position = player.currentPlaybackTime
+        let playbackTime = player.currentPlaybackTime
+        position = playbackTime.isFinite ? max(playbackTime, 0) : 0
         positionDate = now
         Diagnostics.step("read modes")
         isShuffling = player.shuffleMode == .songs || player.shuffleMode == .albums
@@ -600,9 +603,12 @@ final class AppleMusicController: NSObject, ObservableObject {
     // MARK: - Reading state
 
     func livePosition(at date: Date) -> Double {
-        let raw = isPaused ? position : position + date.timeIntervalSince(positionDate)
-        let upper = duration > 0 ? duration : Double.greatestFiniteMagnitude
-        return min(max(raw, 0), upper)
+        let anchor = position.isFinite ? max(position, 0) : 0
+        let elapsed = isPaused ? 0 : max(date.timeIntervalSince(positionDate), 0)
+        let raw = anchor + elapsed
+        let upper = duration.isFinite && duration > 0 ? duration : Double.greatestFiniteMagnitude
+        let clamped = min(max(raw, 0), upper)
+        return clamped.isFinite ? clamped : 0
     }
 
     // MARK: - Last track
@@ -632,7 +638,7 @@ final class AppleMusicController: NSObject, ObservableObject {
         albumName = saved.album
         contextTitle = saved.contextTitle
         contextURI = saved.contextURI
-        duration = saved.duration
+        duration = saved.duration.isFinite && saved.duration > 0 ? saved.duration : 0
         if let data = saved.artworkData, let image = UIImage(data: data) {
             artwork = image
             artworkKey = saved.uri
