@@ -6,6 +6,13 @@ struct SpovinylApp: App {
     @StateObject private var crate = RecordStore()
     @Environment(\.scenePhase) private var scenePhase
 
+    init() {
+        Diagnostics.start()
+        let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"
+        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?"
+        Diagnostics.step("launch \(version) (\(build))")
+    }
+
     var body: some Scene {
         WindowGroup {
             ContentView()
@@ -17,8 +24,10 @@ struct SpovinylApp: App {
                 .onChange(of: scenePhase) { _, phase in
                     switch phase {
                     case .active:
+                        Diagnostics.step("active")
                         player.handleForeground()
                     case .background:
+                        Diagnostics.markClosed()
                         player.handleBackground()
                     default:
                         break

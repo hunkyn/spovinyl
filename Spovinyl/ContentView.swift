@@ -347,6 +347,24 @@ struct ContentView: View {
                     .font(.footnote)
                     .foregroundStyle(Theme.creamDim)
                     .fixedSize(horizontal: false, vertical: true)
+                if player.isAppleMusic {
+                    Button {
+                        player.refreshNowPlaying()
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: "arrow.clockwise")
+                            Text("Refresh")
+                        }
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(Theme.accent)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .background(Capsule().fill(Theme.accent.opacity(0.12)))
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.top, 2)
+                    .accessibilityLabel("Refresh now playing")
+                }
             } else {
                 Text("Your turntable")
                     .font(.title3.weight(.semibold))
@@ -362,7 +380,7 @@ struct ContentView: View {
 
     private var nothingPlayingHint: String {
         if player.isAppleMusic {
-            return "Start a song in the Apple Music app. The turntable follows whatever Apple Music plays."
+            return "Start a song in the Music app. When you come back here, the turntable follows it. If a song is already playing, tap Refresh."
         }
         return "Start a song in Spotify. The turntable follows whatever Spotify plays."
     }

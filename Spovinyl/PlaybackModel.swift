@@ -149,7 +149,9 @@ final class PlaybackModel: ObservableObject {
 
     func handleBackground() {
         spotify.disconnect()
-        appleMusic.disconnect()
+        // Apple Music keeps its connection while the app is away, so it can
+        // refresh as soon as the user returns from the Music app.
+        appleMusic.handleBackground()
     }
 
     func handleCallbackURL(_ url: URL) {
@@ -234,6 +236,13 @@ final class PlaybackModel: ObservableObject {
         } else {
             spotify.dismissError()
         }
+    }
+
+    /// Reads the Music app state now (Apple Music only).
+    func refreshNowPlaying() {
+        guard isAppleMusic else { return }
+        localError = nil
+        appleMusic.refresh()
     }
 
     func livePosition(at date: Date) -> Double {

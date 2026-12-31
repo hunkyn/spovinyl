@@ -124,11 +124,12 @@ final class AppleMusicController: NSObject, ObservableObject {
     var canPlayOnDemand: Bool? { nil }
     var likeNote: String? { nil }
 
-    private let player = MPMusicPlayerController.systemMusicPlayer
+    private var playerStorage: MPMusicPlayerController?
     private var isMonitoring = false
     private var observers: [NSObjectProtocol] = []
-    private var refreshTimer: Timer?
     private var artworkKey = ""
+    private var refreshScheduled = false
+    private var pendingForceTrackUpdate = false
 
     override init() {
         super.init()
@@ -136,7 +137,6 @@ final class AppleMusicController: NSObject, ObservableObject {
     }
 
     deinit {
-        refreshTimer?.invalidate()
         for observer in observers {
             NotificationCenter.default.removeObserver(observer)
         }
@@ -149,24 +149,50 @@ final class AppleMusicController: NSObject, ObservableObject {
     var canLike: Bool { false }
     var canConnect: Bool { state != .authorizing && state != .connected }
 
+    /// The app must carry the Apple Music usage text. Without it the system ends the app.
+    private var hasUsageDescription: Bool {
+        guard let text = Bundle.main.object(forInfoDictionaryKey: "NSAppleMusicUsageDescription") as? String else {
+            return false
+        }
+        return !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    /// The system Music player is made only after library access is allowed.
+    private func systemPlayer() -> MPMusicPlayerController {
+        if let playerStorage { return playerStorage }
+        Diagnostics.step("create player")
+        let created = MPMusicPlayerController.systemMusicPlayer
+        playerStorage = created
+        return created
+    }
+
     // MARK: - Connection
 
     /// Asks for Apple Music library access if needed, then connects to the Music app.
     func connect() {
         guard state != .authorizing else { return }
         errorMessage = nil
+        Diagnostics.step("connect start")
+        guard hasUsageDescription else {
+            Diagnostics.step("connect missing usage text")
+            state = .failed("This build is missing the Apple Music usage text. Install the newest IPA from GitHub.")
+            return
+        }
         switch MPMediaLibrary.authorizationStatus() {
         case .authorized:
             becomeConnected()
         case .notDetermined:
             state = .authorizing
+            Diagnostics.step("ask library access")
             Task { @MainActor [weak self] in
                 let status = await MPMediaLibrary.requestAuthorization()
                 guard let self else { return }
                 switch status {
                 case .authorized:
+                    Diagnostics.step("library access allowed")
                     self.becomeConnected()
                 case .denied, .restricted:
+                    Diagnostics.step("library access denied")
                     self.state = .failed("Allow Spovinyl to use Apple Music in Settings > Privacy & Security > Media & Apple Music.")
                 default:
                     self.state = .failed("Apple Music access was not allowed.")
@@ -187,26 +213,32 @@ final class AppleMusicController: NSObject, ObservableObject {
     private func becomeConnected() {
         errorMessage = nil
         state = .connected
-        // Read the Music app state after SwiftUI has finished its update.
+        Diagnostics.step("connected")
+        // Wait for SwiftUI to finish its update, then start listening to the Music app.
+        // Do not read the now-playing item here. On some iOS versions that read can
+        // wait with no limit when the Music app is not active. The state is read when
+        // the Music app reports a change, when the user returns to Spovinyl, or on Refresh.
         DispatchQueue.main.async { [weak self] in
             guard let self, self.state == .connected else { return }
             self.startMonitoring()
-            self.applyPlayerState(forceTrackUpdate: true)
         }
     }
 
-    /// Called on launch and when the app returns to the foreground.
+    /// Called when the app returns to the foreground. It never connects by itself.
     func handleForeground() {
-        guard MPMediaLibrary.authorizationStatus() == .authorized else { return }
-        if state != .connected {
-            becomeConnected()
-        } else {
-            DispatchQueue.main.async { [weak self] in
-                guard let self, self.state == .connected else { return }
-                self.startMonitoring()
-                self.applyPlayerState(forceTrackUpdate: false)
-            }
+        guard state == .connected else { return }
+        Diagnostics.step("apple foreground")
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.state == .connected else { return }
+            self.startMonitoring()
+            self.applyPlayerState(forceTrackUpdate: false)
         }
+    }
+
+    /// Stops watching the Music app while the screen is away.
+    /// The connection stays open, so it can refresh when the user comes back.
+    func handleBackground() {
+        stopMonitoring()
     }
 
     /// Stops watching the Music app. Music keeps playing in the Music app.
@@ -227,10 +259,25 @@ final class AppleMusicController: NSObject, ObservableObject {
         errorMessage = nil
     }
 
+    /// Reads the Music app state now. The user starts this with the Refresh button.
+    func refresh() {
+        guard state == .connected else { return }
+        errorMessage = nil
+        Diagnostics.step("apple refresh")
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.state == .connected else { return }
+            self.startMonitoring()
+            self.applyPlayerState(forceTrackUpdate: true)
+        }
+    }
+
     // MARK: - Monitoring
 
     private func startMonitoring() {
+        guard state == .connected else { return }
+        let player = systemPlayer()
         if !isMonitoring {
+            Diagnostics.step("start monitoring")
             player.beginGeneratingPlaybackNotifications()
             let center = NotificationCenter.default
             observers.append(
@@ -239,7 +286,7 @@ final class AppleMusicController: NSObject, ObservableObject {
                     object: player,
                     queue: .main
                 ) { [weak self] _ in
-                    self?.applyPlayerState(forceTrackUpdate: true)
+                    self?.scheduleRefresh(forceTrackUpdate: true)
                 }
             )
             observers.append(
@@ -248,38 +295,56 @@ final class AppleMusicController: NSObject, ObservableObject {
                     object: player,
                     queue: .main
                 ) { [weak self] _ in
-                    self?.applyPlayerState(forceTrackUpdate: false)
+                    self?.scheduleRefresh(forceTrackUpdate: false)
                 }
             )
             isMonitoring = true
+            Diagnostics.step("monitoring")
         }
-
-        refreshTimer?.invalidate()
-        let timer = Timer(timeInterval: 1.0, repeats: true) { [weak self] _ in
-            self?.applyPlayerState(forceTrackUpdate: false)
-        }
-        RunLoop.main.add(timer, forMode: .common)
-        refreshTimer = timer
     }
 
     private func stopMonitoring() {
-        refreshTimer?.invalidate()
-        refreshTimer = nil
         guard isMonitoring else { return }
+        let center = NotificationCenter.default
         for observer in observers {
-            NotificationCenter.default.removeObserver(observer)
+            center.removeObserver(observer)
         }
         observers.removeAll()
-        player.endGeneratingPlaybackNotifications()
+        playerStorage?.endGeneratingPlaybackNotifications()
         isMonitoring = false
+        Diagnostics.step("stop monitoring")
+    }
+
+    /// Reads the Music app state on the next run loop, after the notification is done.
+    /// Several notifications before the read share one read.
+    private func scheduleRefresh(forceTrackUpdate: Bool) {
+        guard state == .connected else { return }
+        pendingForceTrackUpdate = pendingForceTrackUpdate || forceTrackUpdate
+        guard !refreshScheduled else { return }
+        refreshScheduled = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.refreshScheduled = false
+            let force = self.pendingForceTrackUpdate
+            self.pendingForceTrackUpdate = false
+            self.applyPlayerState(forceTrackUpdate: force)
+        }
     }
 
     /// Copies the Music app state into the published values.
     /// Text and artwork come unmodified from the user's music library.
     private func applyPlayerState(forceTrackUpdate: Bool = false) {
         guard state == .connected else { return }
+        guard MPMediaLibrary.authorizationStatus() == .authorized else {
+            stopMonitoring()
+            state = .failed("Allow Spovinyl to use Apple Music in Settings > Privacy & Security > Media & Apple Music.")
+            return
+        }
+        Diagnostics.step("read state")
+        let player = systemPlayer()
         let now = Date()
         guard let item = player.nowPlayingItem else {
+            Diagnostics.step("no item")
             if !trackURI.isEmpty {
                 clearCurrentTrack()
             }
@@ -325,6 +390,7 @@ final class AppleMusicController: NSObject, ObservableObject {
         if playing {
             errorMessage = nil
         }
+        Diagnostics.step("state read ok")
     }
 
     /// Keeps the crate "now playing" marker correct when the album changes.
@@ -347,6 +413,7 @@ final class AppleMusicController: NSObject, ObservableObject {
 
     func togglePlayPause() {
         guard state == .connected, hasTrack else { return }
+        let player = systemPlayer()
         if isPaused {
             player.play()
             positionDate = Date()
@@ -363,16 +430,17 @@ final class AppleMusicController: NSObject, ObservableObject {
 
     func skipToNext() {
         guard state == .connected, canSkipNext, hasTrack else { return }
-        player.skipToNextItem()
+        systemPlayer().skipToNextItem()
     }
 
     func skipToPrevious() {
         guard state == .connected, canSkipPrevious, hasTrack else { return }
-        player.skipToPreviousItem()
+        systemPlayer().skipToPreviousItem()
     }
 
     func seek(to seconds: Double) {
         guard state == .connected, canSeek, hasTrack else { return }
+        let player = systemPlayer()
         let upper = duration > 0 ? duration : max(seconds, 0)
         let clamped = min(max(seconds, 0), upper)
         player.currentPlaybackTime = clamped
@@ -383,12 +451,13 @@ final class AppleMusicController: NSObject, ObservableObject {
     func toggleShuffle() {
         guard state == .connected, hasTrack else { return }
         let newValue = !isShuffling
-        player.shuffleMode = newValue ? .songs : .off
+        systemPlayer().shuffleMode = newValue ? .songs : .off
         isShuffling = newValue
     }
 
     func cycleRepeat() {
         guard state == .connected, hasTrack else { return }
+        let player = systemPlayer()
         switch repeatState {
         case .off:
             player.repeatMode = MPMusicRepeatMode.all
@@ -435,17 +504,19 @@ final class AppleMusicController: NSObject, ObservableObject {
             title = cleanText(collection.representativeItem?.title) ?? ""
         }
 
+        Diagnostics.step("play record")
         errorMessage = nil
         contextURI = uri
         contextTitle = title
+        let player = systemPlayer()
         player.setQueue(with: collection)
         player.play()
         position = 0
         positionDate = Date()
         isPaused = false
 
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
-            self?.applyPlayerState(forceTrackUpdate: true)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
+            self?.scheduleRefresh(forceTrackUpdate: true)
         }
         completion(true)
     }

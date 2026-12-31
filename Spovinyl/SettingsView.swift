@@ -9,6 +9,8 @@ struct SettingsView: View {
 
     @State private var showAddRecord = false
     @State private var confirmForget = false
+    @State private var diagnosticsNote: String? = Diagnostics.note()
+    @State private var copiedNote = false
 
     var body: some View {
         ZStack {
@@ -23,6 +25,9 @@ struct SettingsView: View {
                     connectionSection
                     crateSection
                     aboutSection
+                    if let diagnosticsNote {
+                        diagnosticsSection(diagnosticsNote)
+                    }
                 }
                 .padding(.horizontal, 22)
                 .padding(.top, 14)
@@ -198,6 +203,25 @@ struct SettingsView: View {
                 }
 
                 HStack(spacing: 10) {
+                    if player.isAppleMusic && player.isConnected {
+                        Button {
+                            player.refreshNowPlaying()
+                        } label: {
+                            HStack(spacing: 6) {
+                                Image(systemName: "arrow.clockwise")
+                                Text("Refresh")
+                            }
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(Theme.cream.opacity(0.85))
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 9)
+                            .frame(maxWidth: .infinity)
+                            .background(Capsule().fill(Theme.panel))
+                            .overlay(Capsule().strokeBorder(Theme.panelStroke, lineWidth: 1))
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Refresh now playing")
+                    }
                     Button {
                         openMusicService()
                     } label: {
@@ -450,6 +474,49 @@ struct SettingsView: View {
         if player.isConnected { return Theme.accent }
         if case .failed = player.state { return Theme.error }
         return Theme.cream.opacity(0.45)
+    }
+
+    // MARK: - Last run note
+
+    private func diagnosticsSection(_ note: String) -> some View {
+        card(title: "LAST RUN NOTE") {
+            VStack(alignment: .leading, spacing: 10) {
+                Text(note)
+                    .font(.footnote)
+                    .foregroundStyle(Theme.creamDim)
+                    .fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: 10) {
+                    Button {
+                        UIPasteboard.general.string = note
+                        copiedNote = true
+                    } label: {
+                        Text(copiedNote ? "Copied" : "Copy note")
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(Theme.accent)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 8)
+                            .background(Capsule().fill(Theme.accent.opacity(0.12)))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Copy last run note")
+                    Button {
+                        Diagnostics.clearNote()
+                        diagnosticsNote = nil
+                        copiedNote = false
+                    } label: {
+                        Text("Clear")
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(Theme.cream.opacity(0.85))
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 8)
+                            .background(Capsule().fill(Theme.panel))
+                            .overlay(Capsule().strokeBorder(Theme.panelStroke, lineWidth: 1))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Clear last run note")
+                }
+            }
+        }
     }
 
     private func infoRow(label: String, value: String) -> some View {
