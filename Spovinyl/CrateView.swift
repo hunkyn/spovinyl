@@ -1,10 +1,10 @@
 import SwiftUI
 import UIKit
 
-/// The crate: a shelf of pinned Spotify records.
+/// The crate: a shelf of pinned records.
 /// Tap a sleeve to play it on the turntable. Tap and hold to remove it.
 struct CrateView: View {
-    @EnvironmentObject private var spotify: SpotifyController
+    @EnvironmentObject private var player: PlaybackModel
     @EnvironmentObject private var crate: RecordStore
     @Environment(\.dismiss) private var dismiss
 
@@ -64,9 +64,9 @@ struct CrateView: View {
                     renameText = record.title
                     recordToRename = record
                 }
-                Button("Open in Spotify") {
+                Button(openActionTitle(record)) {
                     recordMenu = nil
-                    openInSpotify(record)
+                    openInMusicService(record)
                 }
                 Button("Remove from crate", role: .destructive) {
                     recordMenu = nil
@@ -122,7 +122,7 @@ struct CrateView: View {
                 recordToRemove = nil
             }
         } message: { _ in
-            Text("This removes the pin. It does not change your Spotify library.")
+            Text("This removes the pin. It does not change your music library.")
         }
     }
 
@@ -203,7 +203,7 @@ struct CrateView: View {
             Text("Your crate is empty")
                 .font(.headline)
                 .foregroundStyle(Theme.cream)
-            Text("Paste a Spotify link to pin a track, album, or playlist. Then tap its sleeve to play it on the turntable.")
+            Text(emptyStateText)
                 .font(.footnote)
                 .foregroundStyle(Theme.creamDim)
                 .multilineTextAlignment(.center)
@@ -241,6 +241,13 @@ struct CrateView: View {
             RoundedRectangle(cornerRadius: 18, style: .continuous)
                 .strokeBorder(Theme.panelStroke, lineWidth: 1)
         )
+    }
+
+    private var emptyStateText: String {
+        if player.isAppleMusic {
+            return "Tap Add record to pin an album or playlist from your Apple Music library. Then tap its sleeve to play it on the turntable."
+        }
+        return "Paste a Spotify link to pin a track, album, or playlist. Then tap its sleeve to play it on the turntable."
     }
 
     private func banner(_ text: String) -> some View {
@@ -349,8 +356,8 @@ struct CrateView: View {
                 renameText = record.title
                 recordToRename = record
             }
-            .accessibilityAction(named: "Open in Spotify") {
-                openInSpotify(record)
+            .accessibilityAction(named: Text(openActionTitle(record))) {
+                openInMusicService(record)
             }
             .accessibilityAction(named: "Remove from crate") {
                 recordToRemove = record
@@ -392,9 +399,9 @@ struct CrateView: View {
                 Label("Rename…", systemImage: "pencil")
             }
             Button {
-                openInSpotify(record)
+                openInMusicService(record)
             } label: {
-                Label("Open in Spotify", systemImage: "arrow.up.right.square")
+                Label(openActionTitle(record), systemImage: "arrow.up.right.square")
             }
             Divider()
             Button(role: .destructive) {
@@ -417,12 +424,25 @@ struct CrateView: View {
     }
 
     private func isCurrent(_ record: PinnedRecord) -> Bool {
-        guard spotify.isConnected, spotify.hasTrack else { return false }
-        if record.uri == spotify.trackURI { return true }
-        return !spotify.contextURI.isEmpty && record.uri == spotify.contextURI
+        guard player.isConnected, player.hasTrack else { return false }
+        if record.uri == player.trackURI { return true }
+        return !player.contextURI.isEmpty && record.uri == player.contextURI
     }
 
-    private func openInSpotify(_ record: PinnedRecord) {
+    private func openActionTitle(_ record: PinnedRecord) -> String {
+        record.uri.hasPrefix("applemusic:") ? "Open in Apple Music" : "Open in Spotify"
+    }
+
+    private func openInMusicService(_ record: PinnedRecord) {
+        if record.uri.hasPrefix("applemusic:") {
+            let appURL = URL(string: "music://")!
+            if UIApplication.shared.canOpenURL(appURL) {
+                UIApplication.shared.open(appURL, options: [:], completionHandler: nil)
+            } else if let webURL = URL(string: "https://music.apple.com") {
+                UIApplication.shared.open(webURL, options: [:], completionHandler: nil)
+            }
+            return
+        }
         guard let url = spotifyWebURL(for: record.uri) else { return }
         UIApplication.shared.open(url, options: [:], completionHandler: nil)
     }
@@ -454,27 +474,27 @@ struct CrateView: View {
 
     private func play(_ record: PinnedRecord) {
         guard playingID == nil else { return }
-        guard spotify.isConnected else {
-            message = "Connect to Spotify on the turntable first, then tap the sleeve to play."
+        guard player.isConnected else {
+            message = "Connect to \(player.sourceName) on the turntable first, then tap the sleeve to play."
             return
         }
         message = nil
         playingID = record.id
-        spotify.play(uri: record.uri) { success in
+        player.play(uri: record.uri) { success in
             playingID = nil
             if success {
                 dismiss()
             } else {
-                message = spotify.errorMessage ?? "Spotify could not play this record."
-                spotify.dismissError()
+                message = player.errorMessage ?? "\(player.sourceName) could not play this record."
+                player.dismissError()
             }
         }
     }
 }
 
-/// Add a Spotify link to the crate.
+/// Add a record to the crate. Spotify uses a pasted link; Apple Music uses the user's library.
 struct AddRecordView: View {
-    @EnvironmentObject private var spotify: SpotifyController
+    @EnvironmentObject private var player: PlaybackModel
     @EnvironmentObject private var crate: RecordStore
     @Environment(\.dismiss) private var dismiss
 
@@ -483,104 +503,21 @@ struct AddRecordView: View {
     @State private var message: String?
     @State private var isAdding = false
 
+    @State private var appleContents: AppleLibraryContents?
+    @State private var isLoadingLibrary = false
+    @State private var appleMessage: String?
+
     var body: some View {
         ZStack {
             RoomBackground()
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 16) {
                     header
-                    Text("Paste a Spotify link or URI for a track, album, or playlist.")
-                        .font(.footnote)
-                        .foregroundStyle(Theme.creamDim)
-                        .fixedSize(horizontal: false, vertical: true)
-
-                    field(title: "SPOTIFY LINK") {
-                        HStack(spacing: 8) {
-                            TextField("https://open.spotify.com/...", text: $link)
-                                .textFieldStyle(.plain)
-                                .textInputAutocapitalization(.never)
-                                .autocorrectionDisabled()
-                                .keyboardType(.URL)
-                                .font(.subheadline)
-                                .foregroundStyle(Theme.cream)
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 12)
-                                .background(RoundedRectangle(cornerRadius: 12).fill(Color.white.opacity(0.06)))
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 12)
-                                        .strokeBorder(Theme.panelStroke, lineWidth: 1)
-                                )
-                            Button("Paste") {
-                                if let text = UIPasteboard.general.string {
-                                    link = text
-                                }
-                            }
-                            .font(.footnote.weight(.semibold))
-                            .foregroundStyle(Theme.accent)
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 12)
-                            .background(RoundedRectangle(cornerRadius: 12).fill(Theme.accent.opacity(0.12)))
-                            .buttonStyle(.plain)
-                            .accessibilityLabel("Paste link")
-                        }
+                    if player.isAppleMusic {
+                        appleContent
+                    } else {
+                        spotifyContent
                     }
-
-                    field(title: "NAME (OPTIONAL)") {
-                        TextField("Used only if Spotify cannot read the link", text: $name)
-                            .textFieldStyle(.plain)
-                            .font(.subheadline)
-                            .foregroundStyle(Theme.cream)
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 12)
-                            .background(RoundedRectangle(cornerRadius: 12).fill(Color.white.opacity(0.06)))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 12)
-                                    .strokeBorder(Theme.panelStroke, lineWidth: 1)
-                            )
-                    }
-
-                    if let message {
-                        Text(message)
-                            .font(.footnote)
-                            .foregroundStyle(Theme.error)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-
-                    Button {
-                        add()
-                    } label: {
-                        HStack(spacing: 8) {
-                            if isAdding {
-                                ProgressView()
-                                    .controlSize(.small)
-                                    .tint(Theme.ink)
-                            }
-                            Text(isAdding ? "Reading link..." : "Add to crate")
-                                .font(.headline)
-                                .foregroundStyle(Theme.ink)
-                        }
-                        .padding(.horizontal, 20)
-                        .padding(.vertical, 14)
-                        .frame(maxWidth: .infinity)
-                        .background(
-                            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                .fill(
-                                    LinearGradient(
-                                        colors: [Theme.accent, Theme.accentDeep],
-                                        startPoint: .topLeading,
-                                        endPoint: .bottomTrailing
-                                    )
-                                )
-                        )
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(isAdding || link.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                    .opacity(isAdding || link.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 0.6 : 1)
-
-                    Text("Spovinyl reads the title and cover from Spotify. If Spotify cannot read the link, the record is saved with your name and no cover, and it still plays.")
-                        .font(.caption2)
-                        .foregroundStyle(Theme.creamDim)
-                        .fixedSize(horizontal: false, vertical: true)
                 }
                 .padding(22)
                 .frame(maxWidth: 560)
@@ -588,6 +525,286 @@ struct AddRecordView: View {
             }
         }
         .preferredColorScheme(.dark)
+        .task(id: player.source) {
+            if player.isAppleMusic && player.isConnected && appleContents == nil {
+                loadAppleLibrary()
+            }
+        }
+        .onChange(of: player.isConnected) { _, connected in
+            if connected && player.isAppleMusic && appleContents == nil {
+                loadAppleLibrary()
+            }
+        }
+    }
+
+    // MARK: - Apple Music library
+
+    @ViewBuilder
+    private var appleContent: some View {
+        Text("Pin an album or playlist from your Apple Music library. The cover and text come from your library.")
+            .font(.footnote)
+            .foregroundStyle(Theme.creamDim)
+            .fixedSize(horizontal: false, vertical: true)
+
+        if let appleMessage {
+            Text(appleMessage)
+                .font(.footnote)
+                .foregroundStyle(Theme.error)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+
+        if !player.isConnected {
+            Text("Connect to Apple Music on the turntable first, then add a record.")
+                .font(.footnote)
+                .foregroundStyle(Theme.creamDim)
+                .fixedSize(horizontal: false, vertical: true)
+            if player.canConnect {
+                Button {
+                    player.connectOrReconnect()
+                } label: {
+                    Text("Connect to Apple Music")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(Theme.ink)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 10)
+                        .background(
+                            Capsule().fill(
+                                LinearGradient(
+                                    colors: [Theme.accent, Theme.accentDeep],
+                                    startPoint: .topLeading,
+                                    endPoint: .bottomTrailing
+                                )
+                            )
+                        )
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Connect to Apple Music")
+            }
+        } else if let appleContents {
+            if appleContents.isEmpty {
+                Text("No albums or playlists found in your Apple Music library. Add music in the Apple Music app first, then try again.")
+                    .font(.footnote)
+                    .foregroundStyle(Theme.creamDim)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                if !appleContents.playlists.isEmpty {
+                    appleSection(title: "PLAYLISTS", items: appleContents.playlists)
+                }
+                if !appleContents.albums.isEmpty {
+                    appleSection(title: "ALBUMS", items: appleContents.albums)
+                }
+            }
+        } else {
+            HStack(spacing: 10) {
+                ProgressView()
+                    .controlSize(.small)
+                    .tint(Theme.cream)
+                Text("Reading your Apple Music library...")
+                    .font(.footnote)
+                    .foregroundStyle(Theme.creamDim)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.vertical, 8)
+        }
+    }
+
+    private func loadAppleLibrary() {
+        guard !isLoadingLibrary else { return }
+        isLoadingLibrary = true
+        appleMessage = nil
+        DispatchQueue.global(qos: .userInitiated).async {
+            let contents = AppleLibrary.load()
+            DispatchQueue.main.async {
+                appleContents = contents
+                isLoadingLibrary = false
+            }
+        }
+    }
+
+    private func appleSection(title: String, items: [AppleLibraryItem]) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title)
+                .font(.caption2.weight(.semibold))
+                .tracking(1)
+                .foregroundStyle(Theme.cream.opacity(0.7))
+            ForEach(items) { item in
+                appleRow(item)
+            }
+        }
+    }
+
+    private func appleRow(_ item: AppleLibraryItem) -> some View {
+        let pinned = crate.contains(uri: item.uri)
+        return Button {
+            pin(item)
+        } label: {
+            HStack(spacing: 12) {
+                appleCover(item)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(item.title)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(Theme.cream)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
+                    if !item.subtitle.isEmpty {
+                        Text(item.subtitle)
+                            .font(.caption)
+                            .foregroundStyle(Theme.creamDim)
+                            .lineLimit(1)
+                    }
+                }
+                Spacer(minLength: 8)
+                Image(systemName: pinned ? "checkmark.circle.fill" : "plus.circle")
+                    .font(.title3)
+                    .foregroundStyle(pinned ? Theme.accent : Theme.cream.opacity(0.75))
+            }
+            .padding(10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Theme.panel))
+            .overlay(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .strokeBorder(pinned ? Theme.accent.opacity(0.4) : Theme.panelStroke, lineWidth: 1)
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(
+            [item.title, item.subtitle, pinned ? "Pinned" : "Add to crate"]
+                .filter { !$0.isEmpty }
+                .joined(separator: ", ")
+        )
+    }
+
+    @ViewBuilder
+    private func appleCover(_ item: AppleLibraryItem) -> some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(Color.white.opacity(0.06))
+            if let data = item.imageData, let image = UIImage(data: data) {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFill()
+            } else {
+                Image(systemName: RecordLink.symbol(forKind: item.kind))
+                    .font(.system(size: 20, weight: .medium))
+                    .foregroundStyle(Theme.cream.opacity(0.6))
+            }
+        }
+        .frame(width: 54, height: 54)
+        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+    }
+
+    private func pin(_ item: AppleLibraryItem) {
+        guard !crate.contains(uri: item.uri) else {
+            appleMessage = "This record is already in your crate."
+            return
+        }
+        crate.add(
+            uri: item.uri,
+            kind: item.kind,
+            title: item.title,
+            subtitle: item.subtitle,
+            imageData: item.imageData
+        )
+        dismiss()
+    }
+
+    // MARK: - Spotify link
+
+    @ViewBuilder
+    private var spotifyContent: some View {
+        Text("Paste a Spotify link or URI for a track, album, or playlist.")
+            .font(.footnote)
+            .foregroundStyle(Theme.creamDim)
+            .fixedSize(horizontal: false, vertical: true)
+
+        field(title: "SPOTIFY LINK") {
+            HStack(spacing: 8) {
+                TextField("https://open.spotify.com/...", text: $link)
+                    .textFieldStyle(.plain)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .keyboardType(.URL)
+                    .font(.subheadline)
+                    .foregroundStyle(Theme.cream)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 12)
+                    .background(RoundedRectangle(cornerRadius: 12).fill(Color.white.opacity(0.06)))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 12)
+                            .strokeBorder(Theme.panelStroke, lineWidth: 1)
+                    )
+                Button("Paste") {
+                    if let text = UIPasteboard.general.string {
+                        link = text
+                    }
+                }
+                .font(.footnote.weight(.semibold))
+                .foregroundStyle(Theme.accent)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 12)
+                .background(RoundedRectangle(cornerRadius: 12).fill(Theme.accent.opacity(0.12)))
+                .buttonStyle(.plain)
+                .accessibilityLabel("Paste link")
+            }
+        }
+
+        field(title: "NAME (OPTIONAL)") {
+            TextField("Used only if Spotify cannot read the link", text: $name)
+                .textFieldStyle(.plain)
+                .font(.subheadline)
+                .foregroundStyle(Theme.cream)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 12)
+                .background(RoundedRectangle(cornerRadius: 12).fill(Color.white.opacity(0.06)))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 12)
+                        .strokeBorder(Theme.panelStroke, lineWidth: 1)
+                )
+        }
+
+        if let message {
+            Text(message)
+                .font(.footnote)
+                .foregroundStyle(Theme.error)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+
+        Button {
+            add()
+        } label: {
+            HStack(spacing: 8) {
+                if isAdding {
+                    ProgressView()
+                        .controlSize(.small)
+                        .tint(Theme.ink)
+                }
+                Text(isAdding ? "Reading link..." : "Add to crate")
+                    .font(.headline)
+                    .foregroundStyle(Theme.ink)
+            }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 14)
+            .frame(maxWidth: .infinity)
+            .background(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(
+                        LinearGradient(
+                            colors: [Theme.accent, Theme.accentDeep],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
+                    )
+            )
+        }
+        .buttonStyle(.plain)
+        .disabled(isAdding || link.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        .opacity(isAdding || link.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 0.6 : 1)
+
+        Text("Spovinyl reads the title and cover from Spotify. If Spotify cannot read the link, the record is saved with your name and no cover, and it still plays.")
+            .font(.caption2)
+            .foregroundStyle(Theme.creamDim)
+            .fixedSize(horizontal: false, vertical: true)
     }
 
     private var header: some View {
@@ -632,7 +849,7 @@ struct AddRecordView: View {
             message = "This record is already in your crate."
             return
         }
-        guard spotify.isConnected else {
+        guard player.isConnected else {
             message = "Connect to Spotify on the turntable first, then add the link."
             return
         }
@@ -640,7 +857,7 @@ struct AddRecordView: View {
         message = nil
         let typedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
         isAdding = true
-        spotify.fetchRecordDetails(uri: parsed.uri) { result in
+        player.fetchRecordDetails(uri: parsed.uri) { result in
             isAdding = false
             switch result {
             case .success(let details):

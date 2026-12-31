@@ -25,8 +25,8 @@ targets:
       path: Spovinyl/Info.plist
       properties:
         CFBundleDisplayName: Spovinyl
-        CFBundleShortVersionString: "0.4.2"
-        CFBundleVersion: "12"
+        CFBundleShortVersionString: "0.5.0"
+        CFBundleVersion: "13"
         CFBundleIconName: AppIcon
         LSRequiresIPhoneOS: true
         UILaunchScreen: {}
@@ -43,6 +43,8 @@ targets:
           - UIInterfaceOrientationLandscapeRight
         LSApplicationQueriesSchemes:
           - spotify
+          - music
+        NSAppleMusicUsageDescription: "Spovinyl reads your Apple Music library to show and play your albums and playlists on the turntable."
         CFBundleURLTypes:
           - CFBundleURLName: com.spovinyl.app
             CFBundleTypeRole: Editor

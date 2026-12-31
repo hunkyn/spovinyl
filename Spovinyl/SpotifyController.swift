@@ -13,34 +13,8 @@ struct RecordDetails {
 /// Wrapper around the Spotify App Remote SDK.
 /// Spotify plays the audio; this object sends commands and exposes the player state to SwiftUI.
 final class SpotifyController: NSObject, ObservableObject {
-    enum ConnectionState: Equatable {
-        case disconnected
-        case authorizing
-        case connecting
-        case connected
-        case failed(String)
-
-        var label: String {
-            switch self {
-            case .disconnected:
-                return "Not connected"
-            case .authorizing:
-                return "Waiting for Spotify..."
-            case .connecting:
-                return "Connecting..."
-            case .connected:
-                return "Connected"
-            case .failed(let message):
-                return message
-            }
-        }
-    }
-
-    enum RepeatState {
-        case off
-        case all
-        case one
-    }
+    typealias ConnectionState = PlayerConnectionState
+    typealias RepeatState = PlayerRepeatState
 
     @Published private(set) var state: ConnectionState = .disconnected
     @Published private(set) var hasSavedToken = false

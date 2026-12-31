@@ -14,7 +14,7 @@ struct ControlBar: View {
     let canLike: Bool
     let isShuffling: Bool
     let canToggleShuffle: Bool
-    let repeatState: SpotifyController.RepeatState
+    let repeatState: PlayerRepeatState
     let canRepeat: Bool
     let duration: Double
     let position: Double

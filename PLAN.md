@@ -1,13 +1,15 @@
 # Spovinyl — Plan
 
-Status: M0, M1, M2, and the requested M3 parts built; the newest IPA is on the `latest-ipa` release. Release `v0.3.0` adds the crate: pinned Spotify records saved on the device, added by pasting a link, played on tap, and removed by tap-and-hold. Release `v0.3.1` reconnects to Spotify quietly, saves the access token in the Keychain, changes the room background to blue-green, and makes the record sheen brighter. Release `v0.3.2` fills the round label with cover art. Release `v0.4.0` adds the like button, the settings sheet, long-term token refresh, shuffle and repeat, last-track restore, crate options, and a cleaner turntable screen. Release `v0.4.1` adds the old Spotify-app sign-in as an automatic fallback when web sign-in fails, plus a manual "Use Spotify app sign-in" button. Release `v0.4.2` makes the round cover label larger (60% of the record diameter) so the artwork is easier to see.
+Status: M0, M1, M2, and the requested M3 parts built; the newest IPA is on the `latest-ipa` release. Release `v0.3.0` adds the crate: pinned Spotify records saved on the device, added by pasting a link, played on tap, and removed by tap-and-hold. Release `v0.3.1` reconnects to Spotify quietly, saves the access token in the Keychain, changes the room background to blue-green, and makes the record sheen brighter. Release `v0.3.2` fills the round label with cover art. Release `v0.4.0` adds the like button, the settings sheet, long-term token refresh, shuffle and repeat, last-track restore, crate options, and a cleaner turntable screen. Release `v0.4.1` adds the old Spotify-app sign-in as an automatic fallback when web sign-in fails, plus a manual "Use Spotify app sign-in" button. Release `v0.4.2` makes the round cover label larger (60% of the record diameter) so the artwork is easier to see. Release `v0.5.0` adds Apple Music as a second music source, with a music source switch in Settings. Apple Music uses the device's Music library and the system Music app (Media Player framework), so it needs no sign-in, key, or paid developer account. It is the default source. Spotify stays available.
 
 ## 1. What we build
 
-A personal iOS/iPadOS app that looks and feels like a vinyl turntable, but plays music from Spotify.
+A personal iOS/iPadOS app that looks and feels like a vinyl turntable, and plays music from Apple Music or Spotify.
 
-- The audio always plays in the official Spotify app. Our app is the turntable: it sends commands to Spotify and shows what is playing.
-- Our app stores no music and has no audio engine. It needs the Spotify app installed and a Spotify Premium account.
+- The audio plays in the official service app: the Music app for Apple Music, or the Spotify app for Spotify. Our app is the turntable: it sends commands and shows what is playing.
+- Our app stores no music and has no audio engine.
+- Apple Music (default): plays from the user's own Apple Music library. It uses the Media Player framework with the system Music player, so it needs no Apple Developer key, no entitlement, and no sign-in inside Spovinyl. An Apple Music subscription is needed for cloud and streaming songs. Like is disabled because this library access is read-only.
+- Spotify: needs the Spotify app installed and a Spotify Premium account.
 - Target: an IPA for the user's own iPhone/iPad. No App Store release, no sharing.
 
 ## 2. Can it work? (checked December 2026)

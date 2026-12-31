@@ -1,9 +1,9 @@
 import SwiftUI
 import UIKit
 
-/// Settings sheet: Spotify connection, account info, add record, and about.
+/// Settings sheet: music source, connection, add record, and about.
 struct SettingsView: View {
-    @EnvironmentObject private var spotify: SpotifyController
+    @EnvironmentObject private var player: PlaybackModel
     @EnvironmentObject private var crate: RecordStore
     @Environment(\.dismiss) private var dismiss
 
@@ -19,6 +19,7 @@ struct SettingsView: View {
                     Text("Settings")
                         .font(.title2.weight(.semibold))
                         .foregroundStyle(Theme.cream)
+                    sourceSection
                     connectionSection
                     crateSection
                     aboutSection
@@ -40,7 +41,7 @@ struct SettingsView: View {
             titleVisibility: .visible
         ) {
             Button("Forget token", role: .destructive) {
-                spotify.forgetSavedToken()
+                player.forgetSavedToken()
             }
             Button("Cancel", role: .cancel) {}
         } message: {
@@ -78,10 +79,37 @@ struct SettingsView: View {
         }
     }
 
-    // MARK: - Spotify connection
+    // MARK: - Music source
+
+    private var sourceSection: some View {
+        card(title: "MUSIC SOURCE") {
+            VStack(alignment: .leading, spacing: 10) {
+                Picker(
+                    "Music source",
+                    selection: Binding(
+                        get: { player.source },
+                        set: { player.setSource($0) }
+                    )
+                ) {
+                    ForEach(MusicSource.allCases) { source in
+                        Text(source.name).tag(source)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .accessibilityLabel("Music source")
+
+                Text(player.source.detail)
+                    .font(.footnote)
+                    .foregroundStyle(Theme.creamDim)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    // MARK: - Connection
 
     private var connectionSection: some View {
-        card(title: "SPOTIFY CONNECTION") {
+        card(title: player.isAppleMusic ? "APPLE MUSIC" : "SPOTIFY CONNECTION") {
             VStack(alignment: .leading, spacing: 14) {
                 HStack(alignment: .top, spacing: 12) {
                     statusIcon
@@ -96,23 +124,28 @@ struct SettingsView: View {
                     }
                 }
 
-                if spotify.isConnected {
-                    infoRow(label: "Account", value: "Managed in the Spotify app")
-                    infoRow(label: "On-demand playback", value: onDemandText)
-                    if spotify.canPlayOnDemand == false {
-                        Text("Spotify reports this account cannot play songs on demand. Some controls stay disabled.")
-                            .font(.footnote)
-                            .foregroundStyle(Theme.error)
-                            .fixedSize(horizontal: false, vertical: true)
+                if player.isConnected {
+                    if player.isAppleMusic {
+                        infoRow(label: "Access", value: "Library allowed")
+                        infoRow(label: "Account", value: "Managed in the Apple Music app")
+                    } else {
+                        infoRow(label: "Account", value: "Managed in the Spotify app")
+                        infoRow(label: "On-demand playback", value: onDemandText)
+                        if player.canPlayOnDemand == false {
+                            Text("Spotify reports this account cannot play songs on demand. Some controls stay disabled.")
+                                .font(.footnote)
+                                .foregroundStyle(Theme.error)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
                     }
-                } else if !spotify.isConfigured {
+                } else if !player.isConfigured {
                     Text("Set the SPOTIFY_CLIENT_ID repository variable or edit Spovinyl/Config.swift, then rebuild.")
                         .font(.footnote)
                         .foregroundStyle(Theme.creamDim)
                         .fixedSize(horizontal: false, vertical: true)
                 } else {
                     Button {
-                        spotify.connectOrReconnect()
+                        player.connectOrReconnect()
                     } label: {
                         HStack(spacing: 8) {
                             if isBusy {
@@ -139,13 +172,13 @@ struct SettingsView: View {
                         )
                     }
                     .buttonStyle(.plain)
-                    .disabled(!spotify.canConnect)
-                    .opacity(spotify.canConnect ? 1 : 0.6)
+                    .disabled(!player.canConnect)
+                    .opacity(player.canConnect ? 1 : 0.6)
                     .accessibilityLabel(connectButtonTitle)
 
-                    if spotify.canConnect {
+                    if player.isSpotify && player.canConnect {
                         Button {
-                            spotify.connectWithSpotifyApp()
+                            player.connectWithSpotifyApp()
                         } label: {
                             HStack(spacing: 6) {
                                 Image(systemName: "arrow.triangle.2.circlepath")
@@ -166,11 +199,11 @@ struct SettingsView: View {
 
                 HStack(spacing: 10) {
                     Button {
-                        openSpotify()
+                        openMusicService()
                     } label: {
                         HStack(spacing: 6) {
                             Image(systemName: "arrow.up.right.square")
-                            Text("Open Spotify")
+                            Text(player.isAppleMusic ? "Open Apple Music" : "Open Spotify")
                         }
                         .font(.footnote.weight(.semibold))
                         .foregroundStyle(Theme.accent)
@@ -180,9 +213,9 @@ struct SettingsView: View {
                         .background(Capsule().fill(Theme.accent.opacity(0.12)))
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("Open Spotify")
+                    .accessibilityLabel(player.isAppleMusic ? "Open Apple Music" : "Open Spotify")
 
-                    if spotify.hasSavedToken {
+                    if player.isSpotify && player.hasSavedToken {
                         Button {
                             confirmForget = true
                         } label: {
@@ -225,74 +258,92 @@ struct SettingsView: View {
     }
 
     private var connectionTitle: String {
-        switch spotify.state {
+        switch player.state {
         case .connected:
-            return "Connected to Spotify"
+            return "Connected to \(player.sourceName)"
         case .authorizing:
-            return spotify.isAppSignIn ? "Waiting for the Spotify app" : "Sign in to Spotify"
+            if player.isAppleMusic { return "Allow Apple Music access" }
+            return player.isAppSignIn ? "Waiting for the Spotify app" : "Sign in to Spotify"
         case .connecting:
-            return spotify.hasTrack ? "Reconnecting..." : "Connecting..."
+            return player.hasTrack ? "Reconnecting..." : "Connecting..."
         case .disconnected:
-            return spotify.hasTrack ? "Connection lost" : "Not connected"
+            return player.hasTrack ? "Connection lost" : "Not connected"
         case .failed:
             return "Could not connect"
         }
     }
 
     private var connectionDetail: String {
-        switch spotify.state {
+        switch player.state {
         case .connected:
+            if player.isAppleMusic {
+                return "Spovinyl follows and controls playback in the Music app."
+            }
             return "Spovinyl follows and controls playback in Spotify."
         case .authorizing:
-            if spotify.isAppSignIn {
+            if player.isAppleMusic {
+                return "Allow Spovinyl to use Apple Music in the prompt."
+            }
+            if player.isAppSignIn {
                 return "Switch to Spotify and allow access. You return here automatically."
             }
             return "Sign in to Spotify in the window that opens. You return here automatically."
         case .connecting:
             return "Spovinyl is connecting quietly. Your last song stays on the turntable."
         case .disconnected:
-            if spotify.hasTrack {
-                return "Your last song is still on screen. Tap Reconnect to link Spotify again."
+            if player.hasTrack {
+                return "Your last song is still on screen. Tap Reconnect to link \(player.sourceName) again."
+            }
+            if player.isAppleMusic {
+                return "Connect to Apple Music so the turntable can follow your library."
             }
             return "Connect to Spotify so the turntable can follow playback."
         case .failed(let message):
-            if spotify.needsReauthorization {
-                return "Spotify access expired. Tap Allow access again and sign in with Spotify."
+            if player.isSpotify {
+                if player.needsReauthorization {
+                    return "Spotify access expired. Tap Allow access again and sign in with Spotify."
+                }
+                if message.localizedCaseInsensitiveContains("not installed") {
+                    return "The Spotify app is not installed. Install it from the App Store, then try again."
+                }
+                return "\(message) Open Spotify once, then tap Reconnect. If Spotify asks you to sign in again, allow access."
             }
-            if message.localizedCaseInsensitiveContains("not installed") {
-                return "The Spotify app is not installed. Install it from the App Store, then try again."
-            }
-            return "\(message) Open Spotify once, then tap Reconnect. If Spotify asks you to sign in again, allow access."
+            return message
         }
     }
 
     private var connectButtonTitle: String {
-        switch spotify.state {
+        switch player.state {
         case .authorizing:
-            return "Waiting for Spotify..."
+            return player.isAppleMusic ? "Waiting for Apple Music..." : "Waiting for Spotify..."
         case .connecting:
             return "Connecting..."
         case .failed:
-            return spotify.needsReauthorization ? "Allow access again" : "Reconnect"
+            if player.needsReauthorization { return "Allow access again" }
+            return player.isAppleMusic ? "Try again" : "Reconnect"
         default:
-            return spotify.hasTrack || spotify.hasSavedToken ? "Reconnect" : "Connect to Spotify"
+            if player.isSpotify && (player.hasTrack || player.hasSavedToken) {
+                return "Reconnect"
+            }
+            return "Connect to \(player.sourceName)"
         }
     }
 
-    private func openSpotify() {
-        let appURL = URL(string: "spotify://")!
+    private func openMusicService() {
+        let appURL = URL(string: player.isAppleMusic ? "music://" : "spotify://")!
+        let webURL = URL(string: player.isAppleMusic ? "https://music.apple.com" : "https://open.spotify.com")!
         if UIApplication.shared.canOpenURL(appURL) {
             UIApplication.shared.open(appURL, options: [:], completionHandler: nil)
-        } else if let webURL = URL(string: "https://open.spotify.com") {
+        } else {
             UIApplication.shared.open(webURL, options: [:], completionHandler: nil)
         }
     }
 
     private var onDemandText: String {
-        if let canPlayOnDemand = spotify.canPlayOnDemand {
+        if let canPlayOnDemand = player.canPlayOnDemand {
             return canPlayOnDemand ? "Available" : "Limited (Free account)"
         }
-        return spotify.isConnected ? "Checking..." : "Not connected"
+        return player.isConnected ? "Checking..." : "Not connected"
     }
 
     // MARK: - Crate
@@ -304,7 +355,7 @@ struct SettingsView: View {
                     Text(crateCountText)
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(Theme.cream)
-                    Text("Paste a Spotify link to pin a record. Tap its sleeve in the crate to play it.")
+                    Text(crateHint)
                         .font(.footnote)
                         .foregroundStyle(Theme.creamDim)
                         .fixedSize(horizontal: false, vertical: true)
@@ -338,6 +389,13 @@ struct SettingsView: View {
         }
     }
 
+    private var crateHint: String {
+        if player.isAppleMusic {
+            return "Pin an album or playlist from your Apple Music library. Tap its sleeve in the crate to play it."
+        }
+        return "Paste a Spotify link to pin a record. Tap its sleeve in the crate to play it."
+    }
+
     private var crateCountText: String {
         let count = crate.records.count
         if count == 0 {
@@ -352,7 +410,7 @@ struct SettingsView: View {
         card(title: "ABOUT") {
             VStack(alignment: .leading, spacing: 10) {
                 infoRow(label: "Spovinyl", value: versionText)
-                Text("Spovinyl is a personal turntable for Spotify. Spotify plays the music. Spovinyl sends commands and shows what is playing.")
+                Text("Spovinyl is a personal turntable for Spotify and Apple Music. Music plays in your Spotify or Apple Music app. Spovinyl sends commands and shows what is playing.")
                     .font(.footnote)
                     .foregroundStyle(Theme.creamDim)
                     .fixedSize(horizontal: false, vertical: true)
@@ -368,7 +426,7 @@ struct SettingsView: View {
                     .background(Capsule().fill(Theme.accent.opacity(0.12)))
                 }
                 .accessibilityLabel("Open Spotify on the web")
-                Text("Playback by Spotify. Song text and album art come from Spotify and are not changed.")
+                Text("Playback by Spotify and Apple Music. Song text and album art come from the active service and are not changed.")
                     .font(.caption2)
                     .foregroundStyle(Theme.creamDim)
                     .fixedSize(horizontal: false, vertical: true)
@@ -385,12 +443,12 @@ struct SettingsView: View {
     // MARK: - Helpers
 
     private var isBusy: Bool {
-        spotify.state == .authorizing || spotify.state == .connecting
+        player.state == .authorizing || player.state == .connecting
     }
 
     private var dotColor: Color {
-        if spotify.isConnected { return Theme.accent }
-        if case .failed = spotify.state { return Theme.error }
+        if player.isConnected { return Theme.accent }
+        if case .failed = player.state { return Theme.error }
         return Theme.cream.opacity(0.45)
     }
 

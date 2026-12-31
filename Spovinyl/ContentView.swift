@@ -4,7 +4,7 @@ import SwiftUI
 /// The vinyl is the focus. Song details are plain text under the deck (no card),
 /// and the transport controls sit at the bottom of the screen.
 struct ContentView: View {
-    @EnvironmentObject private var spotify: SpotifyController
+    @EnvironmentObject private var player: PlaybackModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// Non-nil while the user drags the record or the scrubber (0...1).
@@ -20,10 +20,10 @@ struct ContentView: View {
                 TimelineView(
                     .animation(
                         minimumInterval: reduceMotion ? 0.25 : 1.0 / 60.0,
-                        paused: spotify.isPaused
+                        paused: player.isPaused
                     )
                 ) { context in
-                    let live = spotify.livePosition(at: context.date)
+                    let live = player.livePosition(at: context.date)
                     let shown = displaySeconds(live: live)
                     let fraction = displayFraction(live: live)
                     if isLandscape {
@@ -36,7 +36,7 @@ struct ContentView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .overlay(alignment: .top) {
-            if let note = spotify.likeNote {
+            if let note = player.likeNote {
                 Text(note)
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(Theme.cream)
@@ -50,11 +50,11 @@ struct ContentView: View {
                     .accessibilityLabel(note)
             }
         }
-        .animation(.easeInOut(duration: 0.2), value: spotify.likeNote)
-        .onChange(of: spotify.trackURI) { _, _ in
+        .animation(.easeInOut(duration: 0.2), value: player.likeNote)
+        .onChange(of: player.trackURI) { _, _ in
             scrubFraction = nil
         }
-        .onChange(of: spotify.isConnected) { _, connected in
+        .onChange(of: player.isConnected) { _, connected in
             if !connected {
                 scrubFraction = nil
             }
@@ -126,15 +126,15 @@ struct ContentView: View {
 
     private func deck(shown: Double) -> some View {
         TurntableDeck(
-            artwork: spotify.artwork,
-            title: spotify.trackName,
-            artist: spotify.artistName,
+            artwork: player.artwork,
+            title: player.trackName,
+            artist: player.artistName,
             position: shown,
-            isPlaying: !spotify.isPaused && spotify.isConnected && spotify.hasTrack,
-            hasTrack: spotify.hasTrack,
+            isPlaying: !player.isPaused && player.isConnected && player.hasTrack,
+            hasTrack: player.hasTrack,
             reduceMotion: reduceMotion,
             onScrubChange: { value in
-                guard spotify.canSeek, spotify.hasTrack, spotify.duration > 0 else { return }
+                guard player.canSeek, player.hasTrack, player.duration > 0 else { return }
                 scrubFraction = min(max(value, 0), 1)
             },
             onScrubEnd: { value in
@@ -145,12 +145,12 @@ struct ContentView: View {
     }
 
     /// Shows the controls when connected. If a song was on screen, a quiet
-    /// reconnect note takes the place of the controls while Spotify reconnects.
+    /// reconnect note takes the place of the controls while the service reconnects.
     @ViewBuilder
     private func playbackSection(shown: Double, fraction: Double) -> some View {
-        if spotify.isConnected {
+        if player.isConnected {
             controls(shown: shown, fraction: fraction)
-        } else if spotify.hasTrack {
+        } else if player.hasTrack {
             quietReconnect
         } else {
             connectPanel
@@ -164,17 +164,17 @@ struct ContentView: View {
                     ProgressView()
                         .controlSize(.small)
                         .tint(Theme.cream)
-                    Text(spotify.state == .authorizing ? "Waiting for Spotify..." : "Reconnecting to Spotify...")
+                    Text(busyWaitText)
                         .font(.footnote.weight(.medium))
                         .foregroundStyle(Theme.creamDim)
                 }
             } else {
                 HStack(spacing: 10) {
-                    Text("Spotify is offline")
+                    Text("\(player.sourceName) is offline")
                         .font(.footnote)
                         .foregroundStyle(Theme.creamDim)
                     Button {
-                        spotify.connectOrReconnect()
+                        player.connectOrReconnect()
                     } label: {
                         Text("Reconnect")
                             .font(.caption.weight(.semibold))
@@ -192,9 +192,9 @@ struct ContentView: View {
                             )
                     }
                     .buttonStyle(.plain)
-                    .disabled(!spotify.canConnect)
-                    .opacity(spotify.canConnect ? 1 : 0.6)
-                    .accessibilityLabel("Reconnect to Spotify")
+                    .disabled(!player.canConnect)
+                    .opacity(player.canConnect ? 1 : 0.6)
+                    .accessibilityLabel("Reconnect to \(player.sourceName)")
                 }
             }
         }
@@ -202,35 +202,42 @@ struct ContentView: View {
         .padding(.vertical, 4)
     }
 
+    private var busyWaitText: String {
+        if player.state == .authorizing {
+            return player.isAppleMusic ? "Waiting for Apple Music..." : "Waiting for Spotify..."
+        }
+        return "Reconnecting to \(player.sourceName)..."
+    }
+
     private func controls(shown: Double, fraction: Double) -> some View {
         ControlBar(
-            isPaused: spotify.isPaused,
-            hasTrack: spotify.hasTrack,
-            canSeek: spotify.canSeek && spotify.hasTrack && spotify.duration > 0,
-            canSkipNext: spotify.canSkipNext,
-            canSkipPrevious: spotify.canSkipPrevious,
-            isSaved: spotify.isSaved,
-            isUpdatingSaved: spotify.isUpdatingSaved,
-            canLike: spotify.canLike,
-            isShuffling: spotify.isShuffling,
-            canToggleShuffle: spotify.canToggleShuffle,
-            repeatState: spotify.repeatState,
-            canRepeat: spotify.canRepeat,
-            duration: spotify.duration,
+            isPaused: player.isPaused,
+            hasTrack: player.hasTrack,
+            canSeek: player.canSeek && player.hasTrack && player.duration > 0,
+            canSkipNext: player.canSkipNext,
+            canSkipPrevious: player.canSkipPrevious,
+            isSaved: player.isSaved,
+            isUpdatingSaved: player.isUpdatingSaved,
+            canLike: player.canLike,
+            isShuffling: player.isShuffling,
+            canToggleShuffle: player.canToggleShuffle,
+            repeatState: player.repeatState,
+            canRepeat: player.canRepeat,
+            duration: player.duration,
             position: shown,
             fraction: fraction,
             onScrubBegin: { beginScrub(at: fraction) },
             onScrubChange: { value in
-                guard spotify.canSeek, spotify.hasTrack, spotify.duration > 0 else { return }
+                guard player.canSeek, player.hasTrack, player.duration > 0 else { return }
                 scrubFraction = min(max(value, 0), 1)
             },
             onScrubEnd: { endScrub() },
-            onTogglePlayPause: { spotify.togglePlayPause() },
-            onPrevious: { spotify.skipToPrevious() },
-            onNext: { spotify.skipToNext() },
-            onToggleSaved: { spotify.toggleSaved() },
-            onToggleShuffle: { spotify.toggleShuffle() },
-            onCycleRepeat: { spotify.cycleRepeat() }
+            onTogglePlayPause: { player.togglePlayPause() },
+            onPrevious: { player.skipToPrevious() },
+            onNext: { player.skipToNext() },
+            onToggleSaved: { player.toggleSaved() },
+            onToggleShuffle: { player.toggleShuffle() },
+            onCycleRepeat: { player.cycleRepeat() }
         )
     }
 
@@ -301,7 +308,7 @@ struct ContentView: View {
                     .tint(Theme.cream)
             } else {
                 Circle()
-                    .fill(spotify.isConnected ? Theme.accent : (isFailed ? Theme.error : Theme.cream.opacity(0.4)))
+                    .fill(player.isConnected ? Theme.accent : (isFailed ? Theme.error : Theme.cream.opacity(0.4)))
                     .frame(width: 7, height: 7)
             }
             Text(statusText)
@@ -314,29 +321,29 @@ struct ContentView: View {
         .background(Capsule().fill(Theme.panel))
         .overlay(Capsule().strokeBorder(Theme.panelStroke, lineWidth: 1))
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("Spotify status: \(statusText)")
+        .accessibilityLabel("\(player.sourceName) status: \(statusText)")
     }
 
     private func trackText(centered: Bool) -> some View {
         VStack(alignment: centered ? .center : .leading, spacing: 4) {
-            if spotify.hasTrack {
-                Text(spotify.trackName)
+            if player.hasTrack {
+                Text(player.trackName)
                     .font(.title3.weight(.semibold))
                     .foregroundStyle(Theme.cream)
                     .lineLimit(2)
-                Text(spotify.artistName)
+                Text(player.artistName)
                     .font(.subheadline.weight(.medium))
                     .foregroundStyle(Theme.cream.opacity(0.86))
                     .lineLimit(1)
-                Text(spotify.albumName)
+                Text(player.albumName)
                     .font(.footnote)
                     .foregroundStyle(Theme.creamDim)
                     .lineLimit(1)
-            } else if spotify.isConnected {
+            } else if player.isConnected {
                 Text("Nothing playing")
                     .font(.title3.weight(.semibold))
                     .foregroundStyle(Theme.cream)
-                Text("Start a song in Spotify. The turntable follows whatever Spotify plays.")
+                Text(nothingPlayingHint)
                     .font(.footnote)
                     .foregroundStyle(Theme.creamDim)
                     .fixedSize(horizontal: false, vertical: true)
@@ -344,7 +351,7 @@ struct ContentView: View {
                 Text("Your turntable")
                     .font(.title3.weight(.semibold))
                     .foregroundStyle(Theme.cream)
-                Text("Connect to Spotify to spin your records.")
+                Text("Connect to \(player.sourceName) to spin your records.")
                     .font(.footnote)
                     .foregroundStyle(Theme.creamDim)
             }
@@ -353,14 +360,21 @@ struct ContentView: View {
         .frame(maxWidth: .infinity, alignment: centered ? .center : .leading)
     }
 
+    private var nothingPlayingHint: String {
+        if player.isAppleMusic {
+            return "Start a song in the Apple Music app. The turntable follows whatever Apple Music plays."
+        }
+        return "Start a song in Spotify. The turntable follows whatever Spotify plays."
+    }
+
     @ViewBuilder
     private var connectPanel: some View {
-        if !spotify.isConfigured {
+        if !player.isConfigured {
             VStack(alignment: .leading, spacing: 8) {
                 Text("Spotify Client ID is not set")
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(Theme.cream)
-                Text("Set the SPOTIFY_CLIENT_ID repository variable or edit Spovinyl/Config.swift, then rebuild.")
+                Text("Set the SPOTIFY_CLIENT_ID repository variable or edit Spovinyl/Config.swift, then rebuild. To use Apple Music now, choose Apple Music in Settings.")
                     .font(.footnote)
                     .foregroundStyle(Theme.creamDim)
                     .fixedSize(horizontal: false, vertical: true)
@@ -372,7 +386,7 @@ struct ContentView: View {
             VStack(alignment: .leading, spacing: 12) {
                 connectMessage
                 Button {
-                    spotify.connectOrReconnect()
+                    player.connectOrReconnect()
                 } label: {
                     HStack(spacing: 8) {
                         if isBusy {
@@ -399,13 +413,13 @@ struct ContentView: View {
                     )
                 }
                 .buttonStyle(.plain)
-                .disabled(!spotify.canConnect)
-                .opacity(spotify.canConnect ? 1 : 0.6)
+                .disabled(!player.canConnect)
+                .opacity(player.canConnect ? 1 : 0.6)
                 .accessibilityLabel(connectTitle)
 
-                if spotify.canConnect {
+                if player.isSpotify && player.canConnect {
                     Button {
-                        spotify.connectWithSpotifyApp()
+                        player.connectWithSpotifyApp()
                     } label: {
                         Text("Use Spotify app sign-in")
                             .font(.footnote.weight(.semibold))
@@ -425,38 +439,55 @@ struct ContentView: View {
 
     @ViewBuilder
     private var connectMessage: some View {
-        if case .failed(let message) = spotify.state {
+        if case .failed(let message) = player.state {
             Text(message)
                 .font(.footnote)
                 .foregroundStyle(Theme.error)
                 .fixedSize(horizontal: false, vertical: true)
-            if spotify.needsReauthorization {
+            if player.needsReauthorization {
                 Text("Tap Allow access again and sign in with Spotify.")
                     .font(.footnote)
                     .foregroundStyle(Theme.creamDim)
                     .fixedSize(horizontal: false, vertical: true)
             }
-        } else if spotify.state == .authorizing {
-            Text(spotify.isAppSignIn ? "Switch to the Spotify app and allow access. You return to Spovinyl automatically." : "Sign in to Spotify in the window that opens. You return to Spovinyl automatically.")
+        } else if player.state == .authorizing {
+            Text(authorizingHint)
                 .font(.footnote)
                 .foregroundStyle(Theme.creamDim)
                 .fixedSize(horizontal: false, vertical: true)
-        } else if spotify.state == .connecting {
-            Text("Connecting to Spotify...")
+        } else if player.state == .connecting {
+            Text("Connecting to \(player.sourceName)...")
                 .font(.footnote)
                 .foregroundStyle(Theme.creamDim)
                 .fixedSize(horizontal: false, vertical: true)
         } else {
-            Text("Open Spotify, then connect so the turntable can follow and control playback.")
+            Text(connectHint)
                 .font(.footnote)
                 .foregroundStyle(Theme.creamDim)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
 
+    private var authorizingHint: String {
+        if player.isAppleMusic {
+            return "Allow Spovinyl to use Apple Music in the prompt."
+        }
+        if player.isAppSignIn {
+            return "Switch to the Spotify app and allow access. You return to Spovinyl automatically."
+        }
+        return "Sign in to Spotify in the window that opens. You return to Spovinyl automatically."
+    }
+
+    private var connectHint: String {
+        if player.isAppleMusic {
+            return "Connect to Apple Music so the turntable can follow and control your library."
+        }
+        return "Open Spotify, then connect so the turntable can follow and control playback."
+    }
+
     @ViewBuilder
     private var errorBanner: some View {
-        if let message = spotify.errorMessage, spotify.isConnected {
+        if let message = player.errorMessage, player.isConnected {
             HStack(alignment: .top, spacing: 10) {
                 Image(systemName: "exclamationmark.triangle.fill")
                     .foregroundStyle(Theme.error)
@@ -466,7 +497,7 @@ struct ContentView: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 Button {
-                    spotify.dismissError()
+                    player.dismissError()
                 } label: {
                     Image(systemName: "xmark")
                         .font(.caption.weight(.bold))
@@ -488,57 +519,57 @@ struct ContentView: View {
     // MARK: - State helpers
 
     private var isBusy: Bool {
-        spotify.state == .authorizing || spotify.state == .connecting
+        player.state == .authorizing || player.state == .connecting
     }
 
     private var isFailed: Bool {
-        if case .failed = spotify.state { return true }
+        if case .failed = player.state { return true }
         return false
     }
 
     private var statusText: String {
-        switch spotify.state {
+        switch player.state {
         case .disconnected:
-            return spotify.hasTrack ? "Offline" : "Not connected"
+            return player.hasTrack ? "Offline" : "Not connected"
         case .authorizing:
-            return "Check Spotify"
+            return player.isAppleMusic ? "Allow access" : "Check Spotify"
         case .connecting:
-            return spotify.hasTrack ? "Reconnecting" : "Connecting"
+            return player.hasTrack ? "Reconnecting" : "Connecting"
         case .connected:
             return "Connected"
         case .failed:
-            return spotify.hasTrack ? "Offline" : "Connection failed"
+            return player.hasTrack ? "Offline" : "Connection failed"
         }
     }
 
     private var connectTitle: String {
-        switch spotify.state {
+        switch player.state {
         case .authorizing:
-            return "Waiting for Spotify..."
+            return player.isAppleMusic ? "Waiting for Apple Music..." : "Waiting for Spotify..."
         case .connecting:
             return "Connecting..."
         case .failed:
-            return spotify.needsReauthorization ? "Allow access again" : "Try again"
+            return player.needsReauthorization ? "Allow access again" : "Try again"
         default:
-            return "Connect to Spotify"
+            return "Connect to \(player.sourceName)"
         }
     }
 
     private func displaySeconds(live: Double) -> Double {
         if let scrubFraction {
-            return scrubFraction * spotify.duration
+            return scrubFraction * player.duration
         }
         return live
     }
 
     private func displayFraction(live: Double) -> Double {
         if let scrubFraction { return scrubFraction }
-        guard spotify.duration > 0 else { return 0 }
-        return min(max(live / spotify.duration, 0), 1)
+        guard player.duration > 0 else { return 0 }
+        return min(max(live / player.duration, 0), 1)
     }
 
     private func beginScrub(at fraction: Double) {
-        guard spotify.hasTrack, spotify.duration > 0, spotify.canSeek else { return }
+        guard player.hasTrack, player.duration > 0, player.canSeek else { return }
         scrubFraction = min(max(fraction, 0), 1)
     }
 
@@ -546,7 +577,7 @@ struct ContentView: View {
         guard let current = fraction ?? scrubFraction else { return }
         let clamped = min(max(current, 0), 1)
         scrubFraction = nil
-        guard spotify.hasTrack, spotify.duration > 0, spotify.canSeek else { return }
-        spotify.seek(to: clamped * spotify.duration)
+        guard player.hasTrack, player.duration > 0, player.canSeek else { return }
+        player.seek(to: clamped * player.duration)
     }
 }
