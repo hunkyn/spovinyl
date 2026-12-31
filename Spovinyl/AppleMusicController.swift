@@ -423,24 +423,31 @@ final class AppleMusicController: NSObject, ObservableObject {
     }
 
     func togglePlayPause() {
+        Diagnostics.step("toggle tap")
         guard state == .connected, hasTrack else { return }
         let shouldPlay = isPaused
-        let now = Date()
-        if shouldPlay {
-            positionDate = now
-            isPaused = false
-        } else {
-            position = livePosition(at: now)
-            positionDate = now
-            isPaused = true
-        }
-        errorMessage = nil
-        performCommand(shouldPlay ? "play" : "pause") { player in
+        let player = systemPlayer()
+        Diagnostics.step(shouldPlay ? "schedule play" : "schedule pause")
+        // Change the screen and send the command after the tap has finished.
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.state == .connected else { return }
+            let now = Date()
+            if shouldPlay {
+                self.positionDate = now
+                self.isPaused = false
+            } else {
+                self.position = self.livePosition(at: now)
+                self.positionDate = now
+                self.isPaused = true
+            }
+            self.errorMessage = nil
+            Diagnostics.step(shouldPlay ? "send play" : "send pause")
             if shouldPlay {
                 player.play()
             } else {
                 player.pause()
             }
+            Diagnostics.step("cmd done")
         }
     }
 

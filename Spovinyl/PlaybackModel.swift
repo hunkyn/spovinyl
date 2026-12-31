@@ -167,6 +167,7 @@ final class PlaybackModel: ObservableObject {
     // MARK: - Commands
 
     func togglePlayPause() {
+        Diagnostics.step("toggle open")
         localError = nil
         if isAppleMusic {
             appleMusic.togglePlayPause()

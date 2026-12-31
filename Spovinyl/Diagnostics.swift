@@ -9,6 +9,7 @@ enum Diagnostics {
     private static let fileName = "diagnostics.log"
     private static var fd: Int32 = -1
     private static var started = false
+    private static var frames = [UnsafeMutableRawPointer?](repeating: nil, count: 40)
 
     private static let fileURL: URL = {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
@@ -60,6 +61,14 @@ enum Diagnostics {
         }
     }
 
+    /// Writes the current call stack to the log. Used only in the signal handler.
+    fileprivate static func writeStack() {
+        guard fd >= 0 else { return }
+        let count = backtrace(&frames, Int32(frames.count))
+        guard count > 0 else { return }
+        backtrace_symbols_fd(&frames, count, fd)
+    }
+
     private static func saveNoteFromLastRun() {
         guard let text = try? String(contentsOf: fileURL, encoding: .utf8) else { return }
         let lines = text.split(separator: "\n").map(String.init).filter { !$0.isEmpty }
@@ -72,16 +81,34 @@ enum Diagnostics {
                 .filter { $0.hasPrefix("STEP ") }
                 .suffix(6)
                 .map { String($0.dropFirst(5)) }
-            let detail: String
+            var detail: String
+            var stackLines: [String] = []
             if crash.hasPrefix("EXCEPTION ") {
                 detail = String(crash.dropFirst("EXCEPTION ".count))
             } else if let number = crash.split(separator: " ").last, let sig = Int32(String(number)) {
                 detail = "Stopped by system signal \(sig)."
+                if let crashIndex = run.lastIndex(of: crash) {
+                    let afterCrash = run[(crashIndex + 1)...].prefix { line in
+                        !line.hasPrefix("STEP ") && !line.hasPrefix("SIGNAL ")
+                            && !line.hasPrefix("EXCEPTION ") && line != "START" && line != "PAUSE"
+                    }
+                    stackLines = afterCrash
+                        .map { $0.trimmingCharacters(in: .whitespaces) }
+                        .filter { !$0.isEmpty }
+                        .prefix(10)
+                        .map { String($0) }
+                }
             } else {
                 detail = "Stopped by a system signal."
             }
-            let note = steps.isEmpty ? detail : "\(detail) Steps: \(steps.joined(separator: " > "))"
-            UserDefaults.standard.set(note, forKey: noteKey)
+            var lines = [detail]
+            if !stackLines.isEmpty {
+                lines.append("Stack:\n" + stackLines.joined(separator: "\n"))
+            }
+            if !steps.isEmpty {
+                lines.append("Steps: \(steps.joined(separator: " > "))")
+            }
+            UserDefaults.standard.set(lines.joined(separator: " "), forKey: noteKey)
             return
         }
 
@@ -96,6 +123,7 @@ enum Diagnostics {
 
 private func spovinylSignalHandler(_ signalNumber: Int32) {
     Diagnostics.write("SIGNAL \(signalNumber)\n")
+    Diagnostics.writeStack()
     signal(signalNumber, SIG_DFL)
     raise(signalNumber)
 }
